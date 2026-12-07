@@ -1203,6 +1203,243 @@ function ExamResultsModal({ onClose, user }) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
+//  APPLICATION DETAIL MODAL
+// ══════════════════════════════════════════════════════════════════════════
+function ApplicationDetailModal({ app, onClose, isAdmin, onDelete }) {
+  const fmtDate = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
+  // Build a full URL for a file path stored as "/uploads/filename"
+  const fileUrl = path => path ? `${API_ORIGIN}${path}` : null;
+
+  const row = (label, value) => (
+    <div style={{ display: "flex", gap: 12, padding: "10px 0", borderBottom: "1px solid #f0ece4" }}>
+      <span style={{ width: 160, flexShrink: 0, fontWeight: 600, fontSize: "0.82rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.03em" }}>{label}</span>
+      <span style={{ flex: 1, fontSize: "0.9rem", color: "#1a1a14", wordBreak: "break-word" }}>{value || "—"}</span>
+    </div>
+  );
+  const fileRow = (label, path, name) => {
+    const url = fileUrl(path);
+    return (
+      <div style={{ display: "flex", gap: 12, padding: "10px 0", borderBottom: "1px solid #f0ece4" }}>
+        <span style={{ width: 160, flexShrink: 0, fontWeight: 600, fontSize: "0.82rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.03em" }}>{label}</span>
+        {url
+          ? <a href={url} target="_blank" rel="noopener noreferrer"
+              style={{ color: "#2d6a4f", fontWeight: 600, fontSize: "0.9rem", textDecoration: "underline", wordBreak: "break-word" }}>{name || label}</a>
+          : <span style={{ fontSize: "0.9rem", color: "#9a9a8a" }}>—</span>}
+      </div>
+    );
+  };
+
+  return (
+    <div className="modal-overlay" style={{ zIndex: 1100 }} onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ maxWidth: 580, width: "100%" }}>
+        <div className="modal-header">
+          <div>
+            <div className="modal-title">Application Details</div>
+            <div className="modal-sub">{app.full_name}</div>
+          </div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+        <div style={{ maxHeight: "60vh", overflowY: "auto", paddingRight: 4 }}>
+          {/* Header card */}
+          <div style={{ background: "#f7f5f0", borderRadius: 10, padding: "14px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 14 }}>
+            <div style={{ width: 48, height: 48, borderRadius: "50%", background: "#1a4a2e", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <span style={{ color: "#fff", fontWeight: 700, fontSize: "1.1rem" }}>
+                {(app.full_name || "?")[0].toUpperCase()}
+              </span>
+            </div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "1rem", color: "#1a1a14" }}>{app.full_name}</div>
+              <div style={{ fontSize: "0.82rem", color: "#2d6a4f", marginTop: 2 }}>Applied for: <strong>{app.job_title || "—"}</strong></div>
+            </div>
+          </div>
+
+          {/* Personal info */}
+          {row("Email", app.email)}
+          {row("Phone", app.phone)}
+          {row("Date of Birth", fmtDate(app.date_of_birth))}
+          {row("Gender", app.gender)}
+          {row("Marital Status", app.marital_status)}
+          {row("Position", app.job_title)}
+          {row("Department", app.job_department || app.department)}
+          {row("Job Type", app.job_employment_type)}
+          {row("Location", app.job_location)}
+          {row("Applied On", fmtDate(app.created_at))}
+
+          {/* Documents */}
+          {fileRow("CV / Resume", app.cv_file_url, app.cv_file_name)}
+          {fileRow("ID Copy", app.id_file_url, app.id_file_name)}
+          {fileRow("Academic Paper", app.academic_file_url, app.academic_file_name)}
+          {fileRow("Cover Letter", app.cover_letter_url, app.cover_letter_name)}
+          {fileRow("Other Docs", app.other_docs_url, app.other_docs_name)}
+
+          {/* References */}
+          {(app.reference_1_name || app.reference_2_name || app.reference_3_name) && (
+            <div style={{ marginTop: 8, marginBottom: 4, fontWeight: 700, fontSize: "0.78rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              References
+            </div>
+          )}
+          {app.reference_1_name && row("Reference 1", `${app.reference_1_name} · ${app.reference_1_email || ""} · ${app.reference_1_phone || ""}`)}
+          {app.reference_2_name && row("Reference 2", `${app.reference_2_name} · ${app.reference_2_email || ""} · ${app.reference_2_phone || ""}`)}
+          {app.reference_3_name && row("Reference 3", `${app.reference_3_name} · ${app.reference_3_email || ""} · ${app.reference_3_phone || ""}`)}
+        </div>
+        <div className="modal-footer" style={{ marginTop: 16 }}>
+          {isAdmin && (
+            <button className="delete-btn" onClick={onDelete} style={{ marginRight: "auto" }}>
+              <TrashIcon /> Delete Application
+            </button>
+          )}
+          <button className="cancel-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  VIEW APPLICANTS MODAL
+// ══════════════════════════════════════════════════════════════════════════
+function ApplicationsModal({ onClose, user }) {
+  const [applications, setApplications] = useState([]);
+  const [loading, setLoading]           = useState(true);
+  const [selected, setSelected]         = useState(null);
+  const [deleting, setDeleting]         = useState(null);
+  const [fire, Toast]                   = useToast();
+  const isAdmin = user?.role === "admin";
+
+  useEffect(() => {
+    fetch(`${API_BASE}/careers/applications`, { headers: apiHeaders() })
+      .then(r => r.json())
+      .then(res => {
+        if (res.success) setApplications(res.data || []);
+        else fire("Failed to load applications", "#c0392b");
+      })
+      .catch(() => fire("Failed to load applications", "#c0392b"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleDelete = () => {
+    fetch(`${API_BASE}/careers/applications/${deleting.id}`, { method: "DELETE", headers: apiHeaders() })
+      .then(r => {
+        if (r.status === 401) throw new Error("Session expired — please log in again");
+        if (r.status === 403) throw new Error("You don't have permission to delete applications");
+        return r.json();
+      })
+      .then(j => {
+        if (!j.success) throw new Error(j.message || "Delete failed");
+        setApplications(prev => prev.filter(a => a.id !== deleting.id));
+        setDeleting(null);
+        setSelected(null);
+        fire("Application deleted.", "#c0392b");
+      })
+      .catch(e => { fire(e.message, "#c0392b"); setDeleting(null); });
+  };
+
+  const fmtDate = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ maxWidth: 820, width: "100%" }}>
+        <div className="modal-header">
+          <div>
+            <div className="modal-title">Job Applications</div>
+            <div className="modal-sub">People who applied to your job postings</div>
+          </div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+
+        {loading ? (
+          <p style={{ textAlign: "center", padding: "40px 0", color: "#9a9a8a", fontSize: "0.9rem" }}>Loading applications...</p>
+        ) : applications.length === 0 ? (
+          <p style={{ textAlign: "center", padding: "40px 0", color: "#9a9a8a", fontSize: "0.9rem" }}>No applications received yet.</p>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16, maxHeight: "62vh", overflowY: "auto", paddingRight: 4 }}>
+            {applications.map(app => (
+              <div key={app.id} style={{
+                background: "#fff", border: "1.5px solid #e4e0d8", borderRadius: 14,
+                padding: "18px 16px", display: "flex", flexDirection: "column", gap: 8,
+                boxShadow: "0 1px 4px rgba(0,0,0,0.05)", transition: "box-shadow 0.15s",
+              }}>
+                {/* Avatar + Name */}
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{
+                    width: 40, height: 40, borderRadius: "50%", background: "#1a4a2e",
+                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0
+                  }}>
+                    <span style={{ color: "#fff", fontWeight: 700, fontSize: "1rem" }}>
+                      {(app.full_name || "?")[0].toUpperCase()}
+                    </span>
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: "0.92rem", color: "#1a1a14", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {app.full_name}
+                    </div>
+                    <div style={{ fontSize: "0.75rem", color: "#9a9a8a", marginTop: 1 }}>{fmtDate(app.created_at)}</div>
+                  </div>
+                </div>
+
+                {/* Info rows */}
+                <div style={{ fontSize: "0.82rem", color: "#4a4a3a", display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="#7a9a7a" strokeWidth="2" width="13" height="13"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{app.email || "—"}</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="#7a9a7a" strokeWidth="2" width="13" height="13"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.65 3.5 2 2 0 0 1 3.63 1.32h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 9a16 16 0 0 0 6.09 6.09l.86-.86a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 21.73 16.92z"/></svg>
+                    <span>{app.phone || "—"}</span>
+                  </div>
+                </div>
+
+                {/* Job badge */}
+                <div style={{ marginTop: 2 }}>
+                  <span style={{
+                    display: "inline-block", background: "#e8f5ee", color: "#1a4a2e",
+                    fontSize: "0.75rem", fontWeight: 600, padding: "3px 10px", borderRadius: 20,
+                    maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
+                  }}>
+                    {app.job_title || "Open Position"}
+                  </span>
+                </div>
+
+                {/* View more */}
+                <button
+                  onClick={() => setSelected(app)}
+                  style={{
+                    marginTop: "auto", width: "100%", padding: "8px 0", background: "#1a4a2e",
+                    color: "#fff", border: "none", borderRadius: 8, fontWeight: 600,
+                    fontSize: "0.82rem", cursor: "pointer", fontFamily: "inherit",
+                    transition: "background 0.15s"
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.background = "#2d6a4f"}
+                  onMouseLeave={e => e.currentTarget.style.background = "#1a4a2e"}
+                >
+                  View More
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="modal-footer" style={{ marginTop: 20 }}>
+          <span style={{ fontSize: "0.82rem", color: "#9a9a8a" }}>{applications.length} application{applications.length !== 1 ? "s" : ""}</span>
+          <button className="cancel-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+      {selected && <ApplicationDetailModal app={selected} onClose={() => setSelected(null)} isAdmin={isAdmin} onDelete={() => setDeleting(selected)} />}
+      {deleting && <ConfirmModal name={deleting.full_name} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
+      {Toast}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
 //  MANAGE CAREERS
 // ══════════════════════════════════════════════════════════════════════════
 function JobModal({ initial, onClose, onSave }) {
@@ -1315,6 +1552,7 @@ function ManageCareers({ user, onBack, onLogout }) {
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [showExamResults, setShowExamResults] = useState(false);
+  const [showApplications, setShowApplications] = useState(false);
   const [fire, Toast] = useToast();
 
   useEffect(() => {
@@ -1359,6 +1597,9 @@ function ManageCareers({ user, onBack, onLogout }) {
         <div className="mgmt-header">
           <div><h1 className="mgmt-page-title">Job Openings</h1><p className="page-sub">Manage career opportunities</p></div>
           <div style={{ display: "flex", gap: 10 }}>
+            <button className="add-btn" style={{ background: "#2d6a4f" }} onClick={() => setShowApplications(true)}>
+              <UsersIcon size={16} /> View Applicants
+            </button>
             <button className="add-btn" style={{ background: "#2d6a4f" }} onClick={() => setShowExamResults(true)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" width="16" height="16"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
               Exam Results
@@ -1399,7 +1640,243 @@ function ManageCareers({ user, onBack, onLogout }) {
       {showAdd  && <JobModal onClose={() => setShowAdd(false)} onSave={handleCreate} />}
       {editing  && <JobModal initial={editing} onClose={() => setEditing(null)} onSave={handleUpdate} />}
       {deleting && <ConfirmModal name={deleting.title} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
-      {showExamResults && <ExamResultsModal user={user} onClose={() => setShowExamResults(false)} />}  
+      {showExamResults && <ExamResultsModal user={user} onClose={() => setShowExamResults(false)} />}
+      {showApplications && <ApplicationsModal user={user} onClose={() => setShowApplications(false)} />}
+      {Toast}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  APPLICANT DETAIL MODAL (full page view)
+// ══════════════════════════════════════════════════════════════════════════
+function ApplicantDetailModal({ app, onClose, isAdmin, onDelete }) {
+  const fmtDate = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
+
+  const row = (label, value) => (
+    <div style={{ display: "flex", gap: 12, padding: "10px 0", borderBottom: "1px solid #f0ece4" }}>
+      <span style={{ width: 160, flexShrink: 0, fontWeight: 600, fontSize: "0.82rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.03em" }}>{label}</span>
+      <span style={{ flex: 1, fontSize: "0.9rem", color: "#1a1a14", wordBreak: "break-word" }}>{value || "—"}</span>
+    </div>
+  );
+
+  const docRow = (label, url, name, fallback) => {
+    if (!url) return null;
+    // Use the saved original name if present; otherwise fall back to the
+    // generic label — the multer-generated name (app-xxxx) is not meaningful
+    const displayName = name || fallback;
+    return (
+      <div style={{ display: "flex", gap: 12, padding: "10px 0", borderBottom: "1px solid #f0ece4" }}>
+        <span style={{ width: 160, flexShrink: 0, fontWeight: 600, fontSize: "0.82rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.03em" }}>{label}</span>
+        <a href={`${API_ORIGIN}${url}`} target="_blank" rel="noreferrer"
+          style={{ flex: 1, fontSize: "0.9rem", color: "#2d6a4f", fontWeight: 600, textDecoration: "underline", wordBreak: "break-word" }}>
+          {displayName}
+        </a>
+      </div>
+    );
+  };
+
+  const refRow = (n, name, email, phone) => !name ? null : row(n, `${name}${email ? " · " + email : ""}${phone ? " · " + phone : ""}`);
+
+  return (
+    <div className="modal-overlay" style={{ zIndex: 1200 }} onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ maxWidth: 680, width: "100%" }}>
+        <div className="modal-header">
+          <div>
+            <div className="modal-title">Applicant Details</div>
+            <div className="modal-sub">{app.full_name}</div>
+          </div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+        <div style={{ maxHeight: "60vh", overflowY: "auto", paddingRight: 4 }}>
+          {/* Personal */}
+          {row("Full Name", app.full_name)}
+          {row("Email", app.email)}
+          {row("Phone", app.phone)}
+          {row("Date of Birth", fmtDate(app.date_of_birth))}
+          {row("Gender", app.gender)}
+          {row("Marital Status", app.marital_status)}
+
+          {/* Job */}
+          <div style={{ marginTop: 12, marginBottom: 4, fontWeight: 700, fontSize: "0.78rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.05em" }}>Applied Job</div>
+          {row("Position", app.job_title)}
+          {row("Department", app.job_department)}
+          {row("Employment Type", app.job_employment_type)}
+          {row("Location", app.job_location)}
+
+          {/* Documents */}
+          <div style={{ marginTop: 12, marginBottom: 4, fontWeight: 700, fontSize: "0.78rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.05em" }}>Documents</div>
+          {docRow("ID Copy", app.id_file_url, app.id_file_name, "ID copy")}
+          {docRow("CV", app.cv_file_url, app.cv_file_name, "CV")}
+          {docRow("Academic Paper", app.academic_file_url, app.academic_file_name, "Academic paper")}
+          {docRow("Cover Letter", app.cover_letter_url, app.cover_letter_name, "Cover letter")}
+          {docRow("Other Docs", app.other_docs_url, app.other_docs_name, "Other documents")}
+
+          {/* References */}
+          {(app.reference_1_name || app.reference_2_name || app.reference_3_name) && (
+            <div style={{ marginTop: 12, marginBottom: 4, fontWeight: 700, fontSize: "0.78rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.05em" }}>References</div>
+          )}
+          {refRow("Reference 1", app.reference_1_name, app.reference_1_email, app.reference_1_phone)}
+          {refRow("Reference 2", app.reference_2_name, app.reference_2_email, app.reference_2_phone)}
+          {refRow("Reference 3", app.reference_3_name, app.reference_3_email, app.reference_3_phone)}
+
+          {row("Applied On", fmtDate(app.created_at))}
+        </div>
+        <div className="modal-footer" style={{ marginTop: 16 }}>
+          {isAdmin && (
+            <button className="delete-btn" onClick={onDelete} style={{ marginRight: "auto" }}>
+              <TrashIcon /> Delete Application
+            </button>
+          )}
+          <button className="cancel-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  MANAGE APPLICANTS
+// ══════════════════════════════════════════════════════════════════════════
+function ManageApplicants({ user, onBack, onLogout }) {
+  const [applications, setApplications] = useState([]);
+  const [pagination, setPagination]   = useState({ page: 1, pages: 1, total: 0 });
+  const [page, setPage]               = useState(1);
+  const [careerId, setCareerId]       = useState("");
+  const [jobs, setJobs]               = useState([]);
+  const [loading, setLoading]          = useState(true);
+  const [selected, setSelected]        = useState(null);
+  const [deleting, setDeleting]        = useState(null);
+  const [fire, Toast]                  = useToast();
+  const isAdmin = user?.role === "admin";
+
+  const LIMIT = 20;
+
+  useEffect(() => {
+    setLoading(true);
+    const url = `${API_BASE}/careers/applications?page=${page}&limit=${LIMIT}${careerId ? `&career_id=${careerId}` : ""}`;
+    fetch(url, { headers: apiHeaders() })
+      .then(r => r.json())
+      .then(res => {
+        if (res.success) {
+          setApplications(res.data || []);
+          setPagination(res.pagination || { page, pages: 1, total: (res.data || []).length });
+        } else fire(res.message || "Failed to load applications", "#c0392b");
+      })
+      .catch(() => fire("Failed to load applications", "#c0392b"))
+      .finally(() => setLoading(false));
+  }, [page, careerId]);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/careers`)
+      .then(r => r.json())
+      .then(res => { if (res.success) setJobs(res.data || []); })
+      .catch(() => {});
+  }, []);
+
+  const openApplicant = id => {
+    fetch(`${API_BASE}/careers/applications/${id}`, { headers: apiHeaders() })
+      .then(r => r.json())
+      .then(res => { if (res.success) setSelected(res.data); else fire(res.message || "Failed to load applicant", "#c0392b"); })
+      .catch(() => fire("Failed to load applicant", "#c0392b"));
+  };
+
+  const handleDelete = () => {
+    fetch(`${API_BASE}/careers/applications/${deleting.id}`, { method: "DELETE", headers: apiHeaders() })
+      .then(r => {
+        if (r.status === 401) throw new Error("Session expired — please log in again");
+        if (r.status === 403) throw new Error("You don't have permission to delete applications");
+        return r.json();
+      })
+      .then(j => {
+        if (!j.success) throw new Error(j.message || "Delete failed");
+        // Remove row locally and adjust pagination total
+        setApplications(prev => prev.filter(a => a.id !== deleting.id));
+        setPagination(prev => {
+          const newTotal = Math.max(0, (prev.total || 0) - 1);
+          const newPages = Math.max(1, Math.ceil(newTotal / LIMIT));
+          return { ...prev, total: newTotal, pages: newPages };
+        });
+        setDeleting(null);
+        fire("Application deleted.", "#c0392b");
+      })
+      .catch(e => { fire(e.message, "#c0392b"); setDeleting(null); });
+  };
+
+  const fmtDate = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
+
+  return (
+    <div className="mgmt-root">
+      <TopNav user={user} onLogout={onLogout} /><SubHeader title="Applicants" onBack={onBack} />
+      <main className="mgmt-main">
+        <div className="mgmt-header">
+          <div><h1 className="mgmt-page-title">Applicants</h1><p className="page-sub">People who applied to your job postings</p></div>
+          <div className="form-group" style={{ minWidth: 240, margin: 0 }}>
+            <select className="form-select" value={careerId} onChange={e => { setCareerId(e.target.value); setPage(1); }}>
+              <option value="">All jobs</option>
+              {jobs.map(j => <option key={j.id} value={j.id}>{j.title}</option>)}
+            </select>
+          </div>
+        </div>
+
+        {loading ? (
+          <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>Loading applications...</p>
+        ) : applications.length === 0 ? (
+          <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>No applications found.</p>
+        ) : (
+          <div style={{ border: "1px solid #e4e0d8", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+              <thead>
+                <tr style={{ background: "#f7f5f0", textAlign: "left", color: "#7a7a6a", fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  {["Full Name", "Email", "Phone", "Gender", "Date of Birth", "Applied For", "Applied On", ...(isAdmin ? [""] : [])].map(h => (
+                    <th key={h} style={{ padding: "12px 14px", fontWeight: 700, whiteSpace: "nowrap" }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {applications.map((a, i) => (
+                  <tr key={a.id} style={{ borderBottom: i < applications.length - 1 ? "1px solid #f0ece4" : "none" }}
+                    onMouseEnter={e => e.currentTarget.style.background = "#f9faf7"}
+                    onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+                    <td style={{ padding: "12px 14px", fontWeight: 600, color: "#1a1a14", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.full_name || "—"}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.email || "—"}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.phone || "—"}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.gender || "—"}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{fmtDate(a.date_of_birth)}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.job_title || "—"}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", whiteSpace: "nowrap", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{fmtDate(a.created_at)}</td>
+                    {isAdmin && (
+                      <td style={{ padding: "12px 14px" }} onClick={e => e.stopPropagation()}>
+                        <button className="delete-btn" onClick={() => setDeleting(a)}><TrashIcon /> Delete</button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Pagination */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, marginTop: 20 }}>
+          <button className="cancel-btn" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={pagination.page <= 1}>‹ Prev</button>
+          <span style={{ fontSize: "0.85rem", color: "#7a7a6a" }}>
+            Page {pagination.page} of {pagination.pages || 1} · {pagination.total} application{pagination.total !== 1 ? "s" : ""}
+          </span>
+          <button className="cancel-btn" onClick={() => setPage(p => Math.min(pagination.pages || 1, p + 1))} disabled={pagination.page >= (pagination.pages || 1)}>Next ›</button>
+        </div>
+      </main>
+
+      {selected && <ApplicantDetailModal app={selected} onClose={() => setSelected(null)} isAdmin={isAdmin} onDelete={() => { setDeleting(selected); setSelected(null); }} />}
+      {deleting && <ConfirmModal name={deleting.full_name} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
       {Toast}
     </div>
   );
@@ -2201,6 +2678,7 @@ const DASH_MODULES = [
   { id: "services", icon: <ServerIcon />,    title: "Other Services", desc: "Manage additional member services",        btn: "Manage Services",  page: "services" },
   { id: "board",    icon: <UsersIcon />,     title: "Board Members",  desc: "Update board member profiles",              btn: "Manage Board",       page: "board"    },
   { id: "careers",  icon: <BriefcaseIcon />, title: "Careers",        desc: "Post and manage job openings",      btn: "Manage Careers",  page: "careers"  },
+  { id: "applicants", icon: <UsersIcon />,   title: "Applicants",      desc: "View job applications",             btn: "View Applicants",  page: "applicants", roles: ["admin", "editor"] },
   { id: "news",     icon: <NewsIcon />,      title: "News & Updates", desc: "Publish news and announcements",    btn: "Manage News",     page: null       },
   { id: "trends",   icon: <TrendIcon />,     title: "Trends & Stats", desc: "Update financial indicators",       btn: "Manage Trends",   page: null       },
   { id: "videos",   icon: <VideoIcon />,     title: "Video Guides",   desc: "Manage tutorial videos for users",  btn: "Manage Guides",   page: null       },
@@ -2240,7 +2718,7 @@ function Dashboard({ user, onLogout, onNavigate, onModalOpen }) {
         </div>
         <p className="section-label">Content Modules</p>
         <div className="modules-grid">
-          {DASH_MODULES.map(m => (
+          {DASH_MODULES.filter(m => !m.roles || m.roles.includes((user?.role || "admin").toLowerCase())).map(m => (
             <div className="module-card" key={m.id}>
               <div className="module-icon-wrap">{m.icon}</div>
               <div className="module-title">{m.title}</div>
@@ -2645,6 +3123,7 @@ export default function AdminPanel() {
       {user && page==="services"  && <ManageServices user={user} onBack={back} onLogout={handleLogout} />}
       {user && page==="board"     && <ManageBoard    user={user} onBack={back} onLogout={handleLogout} />}
       {user && page==="careers"   && <ManageCareers  user={user} onBack={back} onLogout={handleLogout} />}
+      {user && page==="applicants" && <ManageApplicants user={user} onBack={back} onLogout={handleLogout} />}
       {user && page==="digital"   && <ManageDigitalServices user={user} onBack={back} onLogout={handleLogout} />}
       {showNews    && <ManageNews    user={user} onClose={() => setShowNews(false)}    onLogout={handleLogout} />}
       {showTrends  && <ManageTrends  user={user} onClose={() => setShowTrends(false)}  onLogout={handleLogout} />}
