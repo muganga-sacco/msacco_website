@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+﻿import { useState, useEffect } from "react";
 
 // ══════════════════════════════════════════════════════════════════════════
 //  ICONS
@@ -1239,7 +1239,118 @@ function ExamResultsModal({ onClose, user }) {
 // ══════════════════════════════════════════════════════════════════════════
 //  APPLICATION DETAIL MODAL
 // ══════════════════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════════════
+//  REFERENCES MODAL
+// ════════════════════════════════════════════════════════════════════════
+function ReferencesModal({ app, onClose }) {
+  const refs = [
+    { label: "Reference 1", name: app.reference_1_name, email: app.reference_1_email, phone: app.reference_1_phone },
+    { label: "Reference 2", name: app.reference_2_name, email: app.reference_2_email, phone: app.reference_2_phone },
+    { label: "Reference 3", name: app.reference_3_name, email: app.reference_3_email, phone: app.reference_3_phone },
+  ].filter(r => r.name);
+
+  const downloadPDF = () => {
+    const rows = refs.map(r =>
+      '<tr><td>' + r.label + '</td><td>' + r.name + '</td><td>' + (r.email || '—') + '</td><td>' + (r.phone || '—') + '</td></tr>'
+    ).join('');
+    const html =
+      '<!DOCTYPE html><html><head><meta charset="utf-8"/>' +
+      '<title>References – ' + (app.full_name || 'Applicant') + '</title>' +
+      '<style>' +
+      'body{font-family:Arial,sans-serif;padding:32px;color:#1a1a14}' +
+      'h2{color:#1a4a2e;margin-bottom:4px}' +
+      '.sub{color:#555;font-size:0.9rem;margin-bottom:20px}' +
+      'table{width:100%;border-collapse:collapse;font-size:0.9rem}' +
+      'th{background:#1a4a2e;color:#fff;padding:10px 12px;text-align:left;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.04em}' +
+      'td{padding:10px 12px;border-bottom:1px solid #e8e4da}' +
+      'tr:nth-child(even) td{background:#f7f5f0}' +
+      '</style></head><body>' +
+      '<h2>References</h2>' +
+      '<div class="sub">Applicant: <strong>' + (app.full_name || '') + '</strong> &nbsp;|&nbsp; Position: ' + (app.job_title || '—') + '</div>' +
+      '<table><thead><tr><th>#</th><th>Name</th><th>Email</th><th>Phone</th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table>' +
+      '</body></html>';
+    const w = window.open('', '_blank', 'width=800,height=560');
+    w.document.write(html);
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 400);
+  };
+
+  const downloadExcel = () => {
+    const esc = v => '"' + (v || '').replace(/"/g, '""') + '"';
+    const csv = [
+      'Reference,Name,Email,Phone',
+      ...refs.map(r => [esc(r.label), esc(r.name), esc(r.email), esc(r.phone)].join(','))
+    ].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'references-' + (app.full_name || 'applicant').replace(/\s+/g, '-') + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="modal-overlay" style={{ zIndex: 1300 }} onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ maxWidth: 640, width: "100%" }}>
+        <div className="modal-header">
+          <div>
+            <div className="modal-title">References</div>
+            <div className="modal-sub">{app.full_name}</div>
+          </div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+
+        {refs.length === 0 ? (
+          <div style={{ padding: "32px 0", textAlign: "center", color: "#9a9a8a", fontSize: "0.9rem" }}>
+            No references provided.
+          </div>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+              <thead>
+                <tr style={{ background: "#1a4a2e" }}>
+                  {["#", "Name", "Email", "Phone"].map(h => (
+                    <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#fff", fontWeight: 700, fontSize: "0.76rem", textTransform: "uppercase", letterSpacing: "0.04em", whiteSpace: "nowrap" }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {refs.map((r, i) => (
+                  <tr key={i} style={{ background: i % 2 === 0 ? "#fff" : "#f7f5f0" }}>
+                    <td style={{ padding: "10px 14px", color: "#7a7a6a", fontWeight: 700, fontSize: "0.78rem", textTransform: "uppercase" }}>{r.label}</td>
+                    <td style={{ padding: "10px 14px", fontWeight: 600, color: "#1a1a14" }}>{r.name}</td>
+                    <td style={{ padding: "10px 14px", color: "#2d6a4f" }}>{r.email || <span style={{ color: "#bbb" }}>—</span>}</td>
+                    <td style={{ padding: "10px 14px", color: "#555" }}>{r.phone || <span style={{ color: "#bbb" }}>—</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="modal-footer" style={{ marginTop: 16, justifyContent: "flex-end", gap: 8 }}>
+          <button className="cancel-btn" onClick={downloadPDF} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="14" height="14"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Export PDF
+          </button>
+          <button className="cancel-btn" onClick={downloadExcel} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="14" height="14"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+            Export Excel
+          </button>
+          <button className="cancel-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ApplicationDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead, readBusy }) {
+  const [showRefs, setShowRefs] = useState(false);
   const fmtDate = d => {
     if (!d) return "—";
     try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
@@ -1268,6 +1379,7 @@ function ApplicationDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead,
   };
 
   return (
+    <>
     <div className="modal-overlay" style={{ zIndex: 1100 }} onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal" style={{ maxWidth: 580, width: "100%" }}>
         <div className="modal-header">
@@ -1318,20 +1430,17 @@ function ApplicationDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead,
           {fileRow("Cover Letter", app.cover_letter_url, app.cover_letter_name)}
           {fileRow("Other Docs", app.other_docs_url, app.other_docs_name)}
 
-          {/* References */}
-          {(app.reference_1_name || app.reference_2_name || app.reference_3_name) && (
-            <div style={{ marginTop: 8, marginBottom: 4, fontWeight: 700, fontSize: "0.78rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              References
-            </div>
-          )}
-          {app.reference_1_name && row("Reference 1", `${app.reference_1_name} · ${app.reference_1_email || ""} · ${app.reference_1_phone || ""}`)}
-          {app.reference_2_name && row("Reference 2", `${app.reference_2_name} · ${app.reference_2_email || ""} · ${app.reference_2_phone || ""}`)}
-          {app.reference_3_name && row("Reference 3", `${app.reference_3_name} · ${app.reference_3_email || ""} · ${app.reference_3_phone || ""}`)}
         </div>
         <div className="modal-footer" style={{ marginTop: 16 }}>
           {isAdmin && (
             <button className="delete-btn" onClick={onDelete} style={{ marginRight: "auto" }}>
               <TrashIcon /> Delete Application
+            </button>
+          )}
+          {(app.reference_1_name || app.reference_2_name || app.reference_3_name) && (
+            <button className="cancel-btn" onClick={() => setShowRefs(true)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="14" height="14"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              View References
             </button>
           )}
           {onToggleRead && (
@@ -1348,6 +1457,8 @@ function ApplicationDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead,
         </div>
       </div>
     </div>
+    {showRefs && <ReferencesModal app={app} onClose={() => setShowRefs(false)} />}
+    </>
   );
 }
 
@@ -1733,6 +1844,7 @@ function ManageCareers({ user, onBack, onLogout }) {
 //  APPLICANT DETAIL MODAL (full page view)
 // ══════════════════════════════════════════════════════════════════════════
 function ApplicantDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead, readBusy }) {
+  const [showRefs, setShowRefs] = useState(false);
   const fmtDate = d => {
     if (!d) return "—";
     try { return new Date(d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }); }
@@ -1765,6 +1877,7 @@ function ApplicantDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead, r
   const refRow = (n, name, email, phone) => !name ? null : row(n, `${name}${email ? " · " + email : ""}${phone ? " · " + phone : ""}`);
 
   return (
+    <>
     <div className="modal-overlay" style={{ zIndex: 1200 }} onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal" style={{ maxWidth: 680, width: "100%" }}>
         <div className="modal-header">
@@ -1806,20 +1919,18 @@ function ApplicantDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead, r
           {docRow("Cover Letter", app.cover_letter_url, app.cover_letter_name, "Cover letter")}
           {docRow("Other Docs", app.other_docs_url, app.other_docs_name, "Other documents")}
 
-          {/* References */}
-          {(app.reference_1_name || app.reference_2_name || app.reference_3_name) && (
-            <div style={{ marginTop: 12, marginBottom: 4, fontWeight: 700, fontSize: "0.78rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.05em" }}>References</div>
-          )}
-          {refRow("Reference 1", app.reference_1_name, app.reference_1_email, app.reference_1_phone)}
-          {refRow("Reference 2", app.reference_2_name, app.reference_2_email, app.reference_2_phone)}
-          {refRow("Reference 3", app.reference_3_name, app.reference_3_email, app.reference_3_phone)}
-
           {row("Applied On", fmtDate(app.created_at))}
         </div>
         <div className="modal-footer" style={{ marginTop: 16 }}>
           {isAdmin && (
             <button className="delete-btn" onClick={onDelete} style={{ marginRight: "auto" }}>
               <TrashIcon /> Delete Application
+            </button>
+          )}
+          {(app.reference_1_name || app.reference_2_name || app.reference_3_name) && (
+            <button className="cancel-btn" onClick={() => setShowRefs(true)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="14" height="14"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              View References
             </button>
           )}
           {onToggleRead && (
@@ -1836,6 +1947,8 @@ function ApplicantDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead, r
         </div>
       </div>
     </div>
+    {showRefs && <ReferencesModal app={app} onClose={() => setShowRefs(false)} />}
+    </>
   );
 }
 
