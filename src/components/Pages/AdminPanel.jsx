@@ -55,6 +55,40 @@ function apiHeaders() {
   };
 }
 
+// Normalize an application row: API uses has_read (snake_case), frontend uses hasRead
+function toFrontendApplication(a) {
+  if (!a) return a;
+  return { ...a, hasRead: a.has_read !== undefined ? !!a.has_read : !!a.hasRead };
+}
+
+// Toggle read/unread on the server. Returns a promise resolving to the new has_read value.
+function toggleApplicationRead(id, hasRead) {
+  return fetch(`${API_BASE}/careers/applications/${id}/read`, {
+    method: "PATCH",
+    headers: apiHeaders(),
+    body: JSON.stringify({ has_read: hasRead }),
+  })
+    .then(r => {
+      if (r.status === 401) throw new Error("Session expired — please log in again");
+      if (r.status === 403) throw new Error("You don't have permission to update applications");
+      return r.json();
+    })
+    .then(j => {
+      if (!j.success) throw new Error(j.message || "Update failed");
+      return j.data?.has_read !== undefined ? !!j.data.has_read : hasRead;
+    });
+}
+
+function NewBadge() {
+  return (
+    <span style={{
+      display: "inline-block", background: "#fdeaea", color: "#c0392b",
+      fontSize: "0.62rem", fontWeight: 700, padding: "2px 8px", borderRadius: 10,
+      marginLeft: 8, letterSpacing: "0.05em", verticalAlign: "middle", whiteSpace: "nowrap"
+    }}>NEW</span>
+  );
+}
+
 function toApiProduct(fp) {
   const typeMap = { loan: "loan", savings: "savings" };
   return {
@@ -1205,7 +1239,7 @@ function ExamResultsModal({ onClose, user }) {
 // ══════════════════════════════════════════════════════════════════════════
 //  APPLICATION DETAIL MODAL
 // ══════════════════════════════════════════════════════════════════════════
-function ApplicationDetailModal({ app, onClose, isAdmin, onDelete }) {
+function ApplicationDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead, readBusy }) {
   const fmtDate = d => {
     if (!d) return "—";
     try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
@@ -1252,7 +1286,15 @@ function ApplicationDetailModal({ app, onClose, isAdmin, onDelete }) {
               </span>
             </div>
             <div>
-              <div style={{ fontWeight: 700, fontSize: "1rem", color: "#1a1a14" }}>{app.full_name}</div>
+              <div style={{ fontWeight: 700, fontSize: "1rem", color: "#1a1a14" }}>
+                {app.full_name}
+                {app.hasRead === false
+                  ? <NewBadge />
+                  : <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: "50%", background: "#e8f5ee", marginLeft: 8, verticalAlign: "middle" }}>
+                      <svg viewBox="0 0 12 12" width="11" height="11" fill="none"><polyline points="2,6 5,9 10,3" stroke="#1a4a2e" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                    </span>
+                }
+              </div>
               <div style={{ fontSize: "0.82rem", color: "#2d6a4f", marginTop: 2 }}>Applied for: <strong>{app.job_title || "—"}</strong></div>
             </div>
           </div>
@@ -1292,6 +1334,16 @@ function ApplicationDetailModal({ app, onClose, isAdmin, onDelete }) {
               <TrashIcon /> Delete Application
             </button>
           )}
+          {onToggleRead && (
+            <button
+              className={app.hasRead === false ? "submit-btn" : "cancel-btn"}
+              onClick={() => onToggleRead(app)}
+              disabled={readBusy}
+              style={{ opacity: readBusy ? 0.6 : 1, minWidth: 140 }}
+            >
+              {readBusy ? "Working…" : app.hasRead === false ? "Mark as Read" : "Mark as Unread"}
+            </button>
+          )}
           <button className="cancel-btn" onClick={onClose}>Close</button>
         </div>
       </div>
@@ -1302,7 +1354,7 @@ function ApplicationDetailModal({ app, onClose, isAdmin, onDelete }) {
 // ══════════════════════════════════════════════════════════════════════════
 //  VIEW APPLICANTS MODAL
 // ══════════════════════════════════════════════════════════════════════════
-function ApplicationsModal({ onClose, user }) {
+function ApplicationsModal({ onClose, user, job }) {
   const [applications, setApplications] = useState([]);
   const [loading, setLoading]           = useState(true);
   const [selected, setSelected]         = useState(null);
@@ -1311,15 +1363,32 @@ function ApplicationsModal({ onClose, user }) {
   const isAdmin = user?.role === "admin";
 
   useEffect(() => {
-    fetch(`${API_BASE}/careers/applications`, { headers: apiHeaders() })
+    const url = `${API_BASE}/careers/applications${job ? `?career_id=${job.id}&limit=100` : ""}`;
+    fetch(url, { headers: apiHeaders() })
       .then(r => r.json())
       .then(res => {
-        if (res.success) setApplications(res.data || []);
+        if (res.success) setApplications((res.data || []).map(toFrontendApplication));
         else fire("Failed to load applications", "#c0392b");
       })
       .catch(() => fire("Failed to load applications", "#c0392b"))
       .finally(() => setLoading(false));
   }, []);
+
+  const [readBusy, setReadBusy] = useState(false);
+  const handleToggleRead = app => {
+    // Look up current hasRead from live state to avoid stale-closure issues
+    const current = applications.find(a => a.id === app.id) || app;
+    const next = current.hasRead === false; // unread -> mark read; read -> mark unread (for ApplicationsModal)
+    setReadBusy(true);
+    toggleApplicationRead(app.id, next)
+      .then(hasRead => {
+        setApplications(prev => prev.map(a => a.id === app.id ? { ...a, hasRead } : a));
+        setSelected(prev => prev && prev.id === app.id ? { ...prev, hasRead } : prev);
+        fire(`Application marked as ${hasRead ? "read" : "unread"}`, hasRead ? "#1a4a2e" : "#c0392b");
+      })
+      .catch(e => fire(e.message || "Failed to update application", "#c0392b"))
+      .finally(() => setReadBusy(false));
+  };
 
   const handleDelete = () => {
     fetch(`${API_BASE}/careers/applications/${deleting.id}`, { method: "DELETE", headers: apiHeaders() })
@@ -1350,7 +1419,7 @@ function ApplicationsModal({ onClose, user }) {
         <div className="modal-header">
           <div>
             <div className="modal-title">Job Applications</div>
-            <div className="modal-sub">People who applied to your job postings</div>
+            <div className="modal-sub">{job ? `Applicants for: ${job.title}` : "People who applied to your job postings"}</div>
           </div>
           <button className="modal-close" onClick={onClose}><CloseIcon /></button>
         </div>
@@ -1380,6 +1449,12 @@ function ApplicationsModal({ onClose, user }) {
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: "0.92rem", color: "#1a1a14", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {app.full_name}
+                      {app.hasRead === false
+                        ? <NewBadge />
+                        : <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: "50%", background: "#e8f5ee", marginLeft: 8, verticalAlign: "middle", flexShrink: 0 }}>
+                            <svg viewBox="0 0 12 12" width="11" height="11" fill="none"><polyline points="2,6 5,9 10,3" stroke="#1a4a2e" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                          </span>
+                      }
                     </div>
                     <div style={{ fontSize: "0.75rem", color: "#9a9a8a", marginTop: 1 }}>{fmtDate(app.created_at)}</div>
                   </div>
@@ -1428,11 +1503,18 @@ function ApplicationsModal({ onClose, user }) {
         )}
 
         <div className="modal-footer" style={{ marginTop: 20 }}>
-          <span style={{ fontSize: "0.82rem", color: "#9a9a8a" }}>{applications.length} application{applications.length !== 1 ? "s" : ""}</span>
+          <span style={{ fontSize: "0.82rem", color: "#9a9a8a" }}>
+            {applications.length} application{applications.length !== 1 ? "s" : ""}
+            {applications.some(a => a.hasRead === false) && (
+              <strong style={{ color: "#c0392b", marginLeft: 8 }}>
+                {applications.filter(a => a.hasRead === false).length} new
+              </strong>
+            )}
+          </span>
           <button className="cancel-btn" onClick={onClose}>Close</button>
         </div>
       </div>
-      {selected && <ApplicationDetailModal app={selected} onClose={() => setSelected(null)} isAdmin={isAdmin} onDelete={() => setDeleting(selected)} />}
+      {selected && <ApplicationDetailModal app={selected} onClose={() => setSelected(null)} isAdmin={isAdmin} onDelete={() => setDeleting(selected)} onToggleRead={handleToggleRead} readBusy={readBusy} />}
       {deleting && <ConfirmModal name={deleting.full_name} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
       {Toast}
     </div>
@@ -1552,7 +1634,7 @@ function ManageCareers({ user, onBack, onLogout }) {
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [showExamResults, setShowExamResults] = useState(false);
-  const [showApplications, setShowApplications] = useState(false);
+  const [viewApplicantsJob, setViewApplicantsJob] = useState(null); // { id, title } or null
   const [fire, Toast] = useToast();
 
   useEffect(() => {
@@ -1597,9 +1679,6 @@ function ManageCareers({ user, onBack, onLogout }) {
         <div className="mgmt-header">
           <div><h1 className="mgmt-page-title">Job Openings</h1><p className="page-sub">Manage career opportunities</p></div>
           <div style={{ display: "flex", gap: 10 }}>
-            <button className="add-btn" style={{ background: "#2d6a4f" }} onClick={() => setShowApplications(true)}>
-              <UsersIcon size={16} /> View Applicants
-            </button>
             <button className="add-btn" style={{ background: "#2d6a4f" }} onClick={() => setShowExamResults(true)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" width="16" height="16"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
               Exam Results
@@ -1625,6 +1704,9 @@ function ManageCareers({ user, onBack, onLogout }) {
                   <div className="card-actions">
                     <button className="edit-btn" onClick={() => setEditing(j)}><EditIcon /> Edit</button>
                     <button className="delete-btn" onClick={() => setDeleting(j)}><TrashIcon /> Delete</button>
+                    <button className="edit-btn" style={{ background: "#e8f5ee", color: "#1a4a2e", borderColor: "#b7d9c4" }} onClick={() => setViewApplicantsJob(j)}>
+                      <UsersIcon size={14} /> Applicants
+                    </button>
                   </div>
                   {(j.postedDate || j.deadline) && <div className="job-meta">Deadline: {fmtDate(j.deadline || j.postedDate)}</div>}
                 </div>
@@ -1641,7 +1723,7 @@ function ManageCareers({ user, onBack, onLogout }) {
       {editing  && <JobModal initial={editing} onClose={() => setEditing(null)} onSave={handleUpdate} />}
       {deleting && <ConfirmModal name={deleting.title} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
       {showExamResults && <ExamResultsModal user={user} onClose={() => setShowExamResults(false)} />}
-      {showApplications && <ApplicationsModal user={user} onClose={() => setShowApplications(false)} />}
+      {viewApplicantsJob && <ApplicationsModal user={user} job={viewApplicantsJob} onClose={() => setViewApplicantsJob(null)} />}
       {Toast}
     </div>
   );
@@ -1650,7 +1732,7 @@ function ManageCareers({ user, onBack, onLogout }) {
 // ══════════════════════════════════════════════════════════════════════════
 //  APPLICANT DETAIL MODAL (full page view)
 // ══════════════════════════════════════════════════════════════════════════
-function ApplicantDetailModal({ app, onClose, isAdmin, onDelete }) {
+function ApplicantDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead, readBusy }) {
   const fmtDate = d => {
     if (!d) return "—";
     try { return new Date(d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }); }
@@ -1687,7 +1769,15 @@ function ApplicantDetailModal({ app, onClose, isAdmin, onDelete }) {
       <div className="modal" style={{ maxWidth: 680, width: "100%" }}>
         <div className="modal-header">
           <div>
-            <div className="modal-title">Applicant Details</div>
+            <div className="modal-title">
+              Applicant Details
+              {app.hasRead === false
+                ? <NewBadge />
+                : <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: "50%", background: "#e8f5ee", marginLeft: 8, verticalAlign: "middle" }}>
+                    <svg viewBox="0 0 12 12" width="11" height="11" fill="none"><polyline points="2,6 5,9 10,3" stroke="#1a4a2e" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                  </span>
+              }
+            </div>
             <div className="modal-sub">{app.full_name}</div>
           </div>
           <button className="modal-close" onClick={onClose}><CloseIcon /></button>
@@ -1732,6 +1822,16 @@ function ApplicantDetailModal({ app, onClose, isAdmin, onDelete }) {
               <TrashIcon /> Delete Application
             </button>
           )}
+          {onToggleRead && (
+            <button
+              className={app.hasRead === false ? "submit-btn" : "cancel-btn"}
+              onClick={() => onToggleRead(app)}
+              disabled={readBusy}
+              style={{ opacity: readBusy ? 0.6 : 1, minWidth: 140 }}
+            >
+              {readBusy ? "Working…" : app.hasRead === false ? "Mark as Read" : "Mark as Unread"}
+            </button>
+          )}
           <button className="cancel-btn" onClick={onClose}>Close</button>
         </div>
       </div>
@@ -1747,6 +1847,10 @@ function ManageApplicants({ user, onBack, onLogout }) {
   const [pagination, setPagination]   = useState({ page: 1, pages: 1, total: 0 });
   const [page, setPage]               = useState(1);
   const [careerId, setCareerId]       = useState("");
+  const [filter, setFilter]          = useState("all"); // "all" | "unread"
+  const [unreadCount, setUnreadCount] = useState(null);
+  const [readVersion, setReadVersion] = useState(0);
+  const [readBusy, setReadBusy]       = useState(false);
   const [jobs, setJobs]               = useState([]);
   const [loading, setLoading]          = useState(true);
   const [selected, setSelected]        = useState(null);
@@ -1758,18 +1862,29 @@ function ManageApplicants({ user, onBack, onLogout }) {
 
   useEffect(() => {
     setLoading(true);
-    const url = `${API_BASE}/careers/applications?page=${page}&limit=${LIMIT}${careerId ? `&career_id=${careerId}` : ""}`;
+    const url = `${API_BASE}/careers/applications?page=${page}&limit=${LIMIT}`
+      + `${careerId ? `&career_id=${careerId}` : ""}`
+      + `${filter === "unread" ? "&has_read=false" : ""}`;
     fetch(url, { headers: apiHeaders() })
       .then(r => r.json())
       .then(res => {
         if (res.success) {
-          setApplications(res.data || []);
+          setApplications((res.data || []).map(toFrontendApplication));
           setPagination(res.pagination || { page, pages: 1, total: (res.data || []).length });
         } else fire(res.message || "Failed to load applications", "#c0392b");
       })
       .catch(() => fire("Failed to load applications", "#c0392b"))
       .finally(() => setLoading(false));
-  }, [page, careerId]);
+  }, [page, careerId, filter]);
+
+  // Unread count (shown on the Unread tab / header); refetched after read state changes
+  useEffect(() => {
+    const url = `${API_BASE}/careers/applications?page=1&limit=1&has_read=false${careerId ? `&career_id=${careerId}` : ""}`;
+    fetch(url, { headers: apiHeaders() })
+      .then(r => r.json())
+      .then(res => { if (res.success && res.pagination && typeof res.pagination.total === "number") setUnreadCount(res.pagination.total); })
+      .catch(() => {});
+  }, [careerId, readVersion]);
 
   useEffect(() => {
     fetch(`${API_BASE}/careers`)
@@ -1781,7 +1896,7 @@ function ManageApplicants({ user, onBack, onLogout }) {
   const openApplicant = id => {
     fetch(`${API_BASE}/careers/applications/${id}`, { headers: apiHeaders() })
       .then(r => r.json())
-      .then(res => { if (res.success) setSelected(res.data); else fire(res.message || "Failed to load applicant", "#c0392b"); })
+      .then(res => { if (res.success) setSelected(toFrontendApplication(res.data)); else fire(res.message || "Failed to load applicant", "#c0392b"); })
       .catch(() => fire("Failed to load applicant", "#c0392b"));
   };
 
@@ -1807,6 +1922,30 @@ function ManageApplicants({ user, onBack, onLogout }) {
       .catch(e => { fire(e.message, "#c0392b"); setDeleting(null); });
   };
 
+  const handleToggleRead = app => {
+    const next = app.hasRead === false; // unread -> mark read; read -> mark unread
+    setReadBusy(true);
+    toggleApplicationRead(app.id, next)
+      .then(hasRead => {
+        setSelected(prev => prev && prev.id === app.id ? { ...prev, hasRead } : prev);
+        if (hasRead && filter === "unread") {
+          // Row no longer matches the Unread filter: drop it and adjust totals
+          setApplications(prev => prev.filter(a => a.id !== app.id));
+          setPagination(prev => {
+            const newTotal = Math.max(0, (prev.total || 0) - 1);
+            const newPages  = Math.max(1, Math.ceil(newTotal / LIMIT));
+            return { ...prev, total: newTotal, pages: newPages, page: Math.min(prev.page, newPages) };
+          });
+        } else {
+          setApplications(prev => prev.map(a => a.id === app.id ? { ...a, hasRead } : a));
+        }
+        setReadVersion(v => v + 1);
+        fire(`Application marked as ${hasRead ? "read" : "unread"}`, hasRead ? "#1a4a2e" : "#c0392b");
+      })
+      .catch(e => fire(e.message || "Failed to update application", "#c0392b"))
+      .finally(() => setReadBusy(false));
+  };
+
   const fmtDate = d => {
     if (!d) return "—";
     try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
@@ -1819,18 +1958,45 @@ function ManageApplicants({ user, onBack, onLogout }) {
       <main className="mgmt-main">
         <div className="mgmt-header">
           <div><h1 className="mgmt-page-title">Applicants</h1><p className="page-sub">People who applied to your job postings</p></div>
-          <div className="form-group" style={{ minWidth: 240, margin: 0 }}>
-            <select className="form-select" value={careerId} onChange={e => { setCareerId(e.target.value); setPage(1); }}>
-              <option value="">All jobs</option>
-              {jobs.map(j => <option key={j.id} value={j.id}>{j.title}</option>)}
-            </select>
+          <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", border: "1.5px solid #e4e0d8", borderRadius: 10, overflow: "hidden", background: "#fff" }}>
+              <button
+                onClick={() => { setFilter("all"); setPage(1); }}
+                style={{
+                  padding: "9px 18px", border: "none", cursor: "pointer", fontFamily: "inherit",
+                  fontSize: "0.82rem", fontWeight: 700,
+                  background: filter === "all" ? "#1a4a2e" : "#fff",
+                  color: filter === "all" ? "#fff" : "#7a7a6a",
+                }}
+              >All</button>
+              <button
+                onClick={() => { setFilter("unread"); setPage(1); }}
+                style={{
+                  padding: "9px 18px", border: "none", cursor: "pointer", fontFamily: "inherit",
+                  fontSize: "0.82rem", fontWeight: 700, display: "flex", alignItems: "center", gap: 6,
+                  background: filter === "unread" ? "#1a4a2e" : "#fff",
+                  color: filter === "unread" ? "#fff" : "#7a7a6a",
+                }}
+              >
+                Unread
+                {filter !== "unread" && unreadCount > 0 && (
+                  <span style={{ background: "#c0392b", color: "#fff", borderRadius: 10, padding: "1px 7px", fontSize: "0.68rem", fontWeight: 700 }}>{unreadCount}</span>
+                )}
+              </button>
+            </div>
+            <div className="form-group" style={{ minWidth: 240, margin: 0 }}>
+              <select className="form-select" value={careerId} onChange={e => { setCareerId(e.target.value); setPage(1); }}>
+                <option value="">All jobs</option>
+                {jobs.map(j => <option key={j.id} value={j.id}>{j.title}</option>)}
+              </select>
+            </div>
           </div>
         </div>
 
         {loading ? (
           <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>Loading applications...</p>
         ) : applications.length === 0 ? (
-          <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>No applications found.</p>
+          <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>{filter === "unread" ? "No unread applications." : "No applications found."}</p>
         ) : (
           <div style={{ border: "1px solid #e4e0d8", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
@@ -1843,10 +2009,24 @@ function ManageApplicants({ user, onBack, onLogout }) {
               </thead>
               <tbody>
                 {applications.map((a, i) => (
-                  <tr key={a.id} style={{ borderBottom: i < applications.length - 1 ? "1px solid #f0ece4" : "none" }}
+                <tr key={a.id} style={{ borderBottom: i < applications.length - 1 ? "1px solid #f0ece4" : "none", background: a.hasRead === false ? "#fffdf7" : "transparent" }}
                     onMouseEnter={e => e.currentTarget.style.background = "#f9faf7"}
-                    onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-                    <td style={{ padding: "12px 14px", fontWeight: 600, color: "#1a1a14", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.full_name || "—"}</td>
+                    onMouseLeave={e => e.currentTarget.style.background = a.hasRead === false ? "#fffdf7" : "transparent"}>
+                    <td style={{ padding: "12px 14px", fontWeight: 600, color: "#1a1a14", cursor: "pointer", whiteSpace: "nowrap" }} onClick={() => openApplicant(a.id)}>
+                      {a.hasRead === false
+                        ? <>
+                            <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "#c0392b", marginRight: 8, verticalAlign: "middle" }} />
+                            {a.full_name || "—"}
+                            <NewBadge />
+                          </>
+                        : <>
+                            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: "50%", background: "#e8f5ee", marginRight: 8, verticalAlign: "middle", flexShrink: 0 }}>
+                              <svg viewBox="0 0 12 12" width="11" height="11" fill="none"><polyline points="2,6 5,9 10,3" stroke="#1a4a2e" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                            </span>
+                            {a.full_name || "—"}
+                          </>
+                      }
+                    </td>
                     <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.email || "—"}</td>
                     <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.phone || "—"}</td>
                     <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.gender || "—"}</td>
@@ -1875,7 +2055,7 @@ function ManageApplicants({ user, onBack, onLogout }) {
         </div>
       </main>
 
-      {selected && <ApplicantDetailModal app={selected} onClose={() => setSelected(null)} isAdmin={isAdmin} onDelete={() => { setDeleting(selected); setSelected(null); }} />}
+      {selected && <ApplicantDetailModal app={selected} onClose={() => setSelected(null)} isAdmin={isAdmin} onDelete={() => { setDeleting(selected); setSelected(null); }} onToggleRead={handleToggleRead} readBusy={readBusy} />}
       {deleting && <ConfirmModal name={deleting.full_name} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
       {Toast}
     </div>
