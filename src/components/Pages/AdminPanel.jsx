@@ -1471,7 +1471,7 @@ function ApplicationsModal({ onClose, user, job }) {
   const [selected, setSelected]         = useState(null);
   const [deleting, setDeleting]         = useState(null);
   const [fire, Toast]                   = useToast();
-  const isAdmin = user?.role === "admin";
+  const isAdmin = ["admin", "hr"].includes(user?.role);
 
   useEffect(() => {
     const url = `${API_BASE}/careers/applications${job ? `?career_id=${job.id}&limit=100` : ""}`;
@@ -1969,7 +1969,7 @@ function ManageApplicants({ user, onBack, onLogout }) {
   const [selected, setSelected]        = useState(null);
   const [deleting, setDeleting]        = useState(null);
   const [fire, Toast]                  = useToast();
-  const isAdmin = user?.role === "admin";
+  const isAdmin = ["admin", "hr"].includes(user?.role);
 
   const LIMIT = 20;
 
@@ -2913,7 +2913,7 @@ function SettForm({ initial, fields, booleans = [], onClose, onSave }) {
     try { await onSave({ ...form }); } finally { setSaving(false); }
   };
   const labelMap = { cta_label: "CTA Label", cta_link: "CTA Link", image_url: "Image URL", sort_order: "Sort Order", is_active: "Active?", is_enabled: "Enabled?" };
-  const roleOptions = ["admin","editor","member"];
+  const roleOptions = ["admin","editor","hr","member"];
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal">
@@ -2967,17 +2967,18 @@ function FeaturedLabelEditor({ product, onClose, onSave }) {
 //  DASHBOARD
 // ══════════════════════════════════════════════════════════════════════════
 const DASH_MODULES = [
-  { id: "products", icon: <BoxIcon />,       title: "Products",       desc: "Manage loan and savings products",        btn: "Manage Products",    page: "products" },
-  { id: "services", icon: <ServerIcon />,    title: "Other Services", desc: "Manage additional member services",        btn: "Manage Services",  page: "services" },
-  { id: "board",    icon: <UsersIcon />,     title: "Board Members",  desc: "Update board member profiles",              btn: "Manage Board",       page: "board"    },
-  { id: "careers",  icon: <BriefcaseIcon />, title: "Careers",        desc: "Post and manage job openings",      btn: "Manage Careers",  page: "careers"  },
-  { id: "applicants", icon: <UsersIcon />,   title: "Applicants",      desc: "View job applications",             btn: "View Applicants",  page: "applicants", roles: ["admin", "editor"] },
-  { id: "news",     icon: <NewsIcon />,      title: "News & Updates", desc: "Publish news and announcements",    btn: "Manage News",     page: null       },
-  { id: "trends",   icon: <TrendIcon />,     title: "Trends & Stats", desc: "Update financial indicators",       btn: "Manage Trends",   page: null       },
-  { id: "videos",   icon: <VideoIcon />,     title: "Video Guides",   desc: "Manage tutorial videos for users",  btn: "Manage Guides",   page: null       },
-  { id: "settings", icon: <SettingsIcon />,  title: "Settings",       desc: "Configure website settings",        btn: "Manage Settings", page: null       },
-  { id: "digital",  icon: <GlobeIcon />,    title: "Digital Services", desc: "Manage digital banking services",  btn: "Manage Digital", page: "digital"       },
-  { id: "forms",    icon: <FileIcon />,       title: "Forms",          desc: "Manage downloadable forms for members", btn: "Manage Forms", page: null       },
+  { id: "products", icon: <BoxIcon />,       title: "Products",       desc: "Manage loan and savings products",        btn: "Manage Products",    page: "products", roles: ["admin", "editor"] },
+  { id: "services", icon: <ServerIcon />,    title: "Other Services", desc: "Manage additional member services",        btn: "Manage Services",  page: "services", roles: ["admin", "editor"] },
+  { id: "board",    icon: <UsersIcon />,     title: "Board Members",  desc: "Update board member profiles",              btn: "Manage Board",       page: "board",    roles: ["admin", "editor"] },
+  { id: "careers",  icon: <BriefcaseIcon />, title: "Careers",        desc: "Post and manage job openings",      btn: "Manage Careers",  page: "careers",  roles: ["admin", "editor", "hr"] },
+  { id: "applicants", icon: <UsersIcon />,   title: "Applicants",      desc: "View job applications",             btn: "View Applicants",  page: "applicants", roles: ["admin", "editor", "hr"] },
+  { id: "users",    icon: <UsersIcon />,     title: "Users",          desc: "Manage admin panel users and roles",      btn: "Manage Users",    page: "users",    roles: ["admin", "editor"] },
+  { id: "news",     icon: <NewsIcon />,      title: "News & Updates", desc: "Publish news and announcements",    btn: "Manage News",     page: null,       roles: ["admin", "editor"] },
+  { id: "trends",   icon: <TrendIcon />,     title: "Trends & Stats", desc: "Update financial indicators",       btn: "Manage Trends",   page: null,       roles: ["admin", "editor"] },
+  { id: "videos",   icon: <VideoIcon />,     title: "Video Guides",   desc: "Manage tutorial videos for users",  btn: "Manage Guides",   page: null,       roles: ["admin", "editor"] },
+  { id: "settings", icon: <SettingsIcon />,  title: "Settings",       desc: "Configure website settings",        btn: "Manage Settings", page: null,       roles: ["admin", "editor"] },
+  { id: "digital",  icon: <GlobeIcon />,    title: "Digital Services", desc: "Manage digital banking services",  btn: "Manage Digital", page: "digital",       roles: ["admin", "editor"] },
+  { id: "forms",    icon: <FileIcon />,       title: "Forms",          desc: "Manage downloadable forms for members", btn: "Manage Forms", page: null,       roles: ["admin", "editor"] },
 ];
 
 function Dashboard({ user, onLogout, onNavigate, onModalOpen }) {
@@ -2990,6 +2991,8 @@ function Dashboard({ user, onLogout, onNavigate, onModalOpen }) {
       .catch(() => {});
   }, []);
   const s = stats || { products: 0, board: 0, careers: 0, news: 0, other_services: 0 };
+  const role = (user?.role || "admin").toLowerCase();
+  const isHr = role === "hr";
   return (
     <div className="dash-root">
       <TopNav user={user} onLogout={onLogout} />
@@ -3002,7 +3005,7 @@ function Dashboard({ user, onLogout, onNavigate, onModalOpen }) {
             { label: "Board Members",      value: s.board,          sub: "Active members",   icon: <UsersIcon size={18} /> },
             { label: "Job Openings",       value: s.careers,        sub: "Active positions", icon: <BriefcaseIcon size={18} /> },
             { label: "News Articles",  value: s.news,     sub: "Published articles", icon: <NewsIcon size={18} /> },
-          ].map((s, i) => (
+          ].filter(s => !isHr || s.label === "Job Openings").map((s, i) => (
             <div className="stat-card" key={i}>
               <div className="stat-header"><span className="stat-label">{s.label}</span><div className="stat-icon">{s.icon}</div></div>
               <div className="stat-value">{s.value}</div><div className="stat-sub">{s.sub}</div>
@@ -3386,6 +3389,175 @@ function ManageDigitalServices({ user, onBack, onLogout }) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
+//  MANAGE USERS
+// ══════════════════════════════════════════════════════════════════════════
+const ROLE_BADGE = { admin: "badge-loan", hr: "badge-account", editor: "badge-savings", member: "badge-dept" };
+
+function roleBadgeClass(role) {
+  return `badge ${ROLE_BADGE[String(role || "").toLowerCase()] || "badge-dept"}`;
+}
+
+function isOwnRow(u, user) {
+  if (!user) return false;
+  if (u.id != null && user.id != null) return String(u.id) === String(user.id);
+  if (u.email && user.email) return u.email.toLowerCase() === user.email.toLowerCase();
+  return false;
+}
+
+function ManageUsers({ user, onBack, onLogout }) {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showAdd, setShowAdd] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [fire, Toast] = useToast();
+
+  const fetchUsers = () => {
+    setLoading(true);
+    fetch(`${API_BASE}/settings/users`, { headers: apiHeaders() })
+      .then(r => r.json())
+      .then(res => { if (res.success) setUsers(res.data || []); else fire("Failed to load users", "#c0392b"); })
+      .catch(() => fire("Failed to load users", "#c0392b"))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(fetchUsers, []);
+
+  const handleCreate = async data => {
+    try {
+      const r = await fetch(`${API_BASE}/settings/users`, {
+        method: "POST", headers: apiHeaders(),
+        body: JSON.stringify({ name: data.name, email: data.email, password: data.password, role: data.role, is_active: data.is_active }),
+      });
+      const j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.message || "Create failed");
+      setShowAdd(false);
+      fetchUsers();
+      fire("✓ User created!");
+    } catch (e) { fire(e.message, "#c0392b"); }
+  };
+
+  const handleUpdate = async data => {
+    try {
+      const r = await fetch(`${API_BASE}/settings/users/${editing.id}`, {
+        method: "PUT", headers: apiHeaders(),
+        body: JSON.stringify({ name: data.name, role: data.role, is_active: data.is_active }),
+      });
+      const j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.message || "Update failed");
+      setEditing(null);
+      fetchUsers();
+      fire("✓ User updated!");
+    } catch (e) { fire(e.message, "#c0392b"); }
+  };
+
+  const handleDelete = async () => {
+    try {
+      const r = await fetch(`${API_BASE}/settings/users/${deleting.id}`, { method: "DELETE", headers: apiHeaders() });
+      const j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.message || "Delete failed");
+      setUsers(p => p.filter(x => x.id !== deleting.id)); setDeleting(null); fire("User deleted.", "#c0392b");
+    } catch (e) { fire(e.message, "#c0392b"); }
+  };
+
+  const fmtDate = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
+  const fmtDateTime = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }); }
+    catch { return d; }
+  };
+
+  return (
+    <div className="mgmt-root">
+      <TopNav user={user} onLogout={onLogout} /><SubHeader title="Manage Users" onBack={onBack} />
+      <main className="mgmt-main">
+        <div className="mgmt-header"><div><h1 className="mgmt-page-title">Users</h1><p className="page-sub">Manage admin panel users and roles</p></div><button className="add-btn" onClick={() => setShowAdd(true)}><PlusIcon /> Add User</button></div>
+        {loading ? (
+          <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>Loading users...</p>
+        ) : users.length === 0 ? (
+          <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>No users found.</p>
+        ) : (
+          <div style={{ border: "1px solid #e4e0d8", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+              <thead>
+                <tr style={{ background: "#f7f5f0", textAlign: "left", color: "#7a7a6a", fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  {["Name", "Email", "Role", "Status", "Last Login", "Created", ""].map(h => (
+                    <th key={h} style={{ padding: "12px 14px", fontWeight: 700, whiteSpace: "nowrap" }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u, i) => (
+                  <tr key={u.id} style={{ borderBottom: i < users.length - 1 ? "1px solid #f0ece4" : "none" }}
+                      onMouseEnter={e => e.currentTarget.style.background = "#f9faf7"}
+                      onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+                    <td style={{ padding: "12px 14px", fontWeight: 600, color: "#1a1a14", whiteSpace: "nowrap" }}>
+                      {u.name || "—"}{isOwnRow(u, user) && <span style={{ marginLeft: 8, fontSize: "0.68rem", fontWeight: 700, color: "#166534" }}>(you)</span>}
+                    </td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a" }}>{u.email || "—"}</td>
+                    <td style={{ padding: "12px 14px" }}><span className={roleBadgeClass(u.role)} style={{ textTransform: "capitalize" }}>{u.role || "member"}</span></td>
+                    <td style={{ padding: "12px 14px" }}><span className={`badge ${u.is_active ? "badge-featured" : "badge-dept"}`}>{u.is_active ? "Active" : "Inactive"}</span></td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", whiteSpace: "nowrap" }}>{fmtDateTime(u.last_login)}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", whiteSpace: "nowrap" }}>{fmtDate(u.created_at)}</td>
+                    <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
+                      <span className="card-actions" style={{ display: "inline-flex", gap: 8 }}>
+                        <button className="edit-btn" onClick={() => setEditing(u)}><EditIcon /> Edit</button>
+                        {!isOwnRow(u, user) && <button className="delete-btn" onClick={() => setDeleting(u)}><TrashIcon /> Delete</button>}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </main>
+      {showAdd  && <UserCreateModal onClose={() => setShowAdd(false)} onSave={handleCreate} />}
+      {editing  && <SettForm initial={editing} fields={["name", "role"]} booleans={["is_active"]} onClose={() => setEditing(null)} onSave={handleUpdate} />}
+      {deleting && <ConfirmModal name={deleting.name} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
+      {Toast}
+    </div>
+  );
+}
+
+function UserCreateModal({ onClose, onSave }) {
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "member", is_active: true });
+  const [saving, setSaving] = useState(false);
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const handleSubmit = async () => {
+    if (!form.name.trim()) return setForm(f => ({ ...f, _err: "Name is required" }));
+    if (!form.email.trim()) return setForm(f => ({ ...f, _err: "Email is required" }));
+    if (!form.password || form.password.length < 8) return setForm(f => ({ ...f, _err: "Password must be at least 8 characters" }));
+    setSaving(true);
+    try { await onSave({ ...form, name: form.name.trim(), email: form.email.trim() }); } finally { setSaving(false); }
+  };
+  return (
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal">
+        <div className="modal-header">
+          <div><div className="modal-title">Add User</div><div className="modal-sub">Create a new admin panel user</div></div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+        <div className="form-group"><label className="form-label">Name</label><input className="form-input" placeholder="Full name" value={form.name} onChange={e => set("name", e.target.value)} /></div>
+        <div className="form-group"><label className="form-label">Email</label><input className="form-input" type="email" placeholder="user@example.com" value={form.email} onChange={e => set("email", e.target.value)} /></div>
+        <div className="form-group"><label className="form-label">Password</label><input className="form-input" type="password" placeholder="At least 8 characters" value={form.password} onChange={e => set("password", e.target.value)} /></div>
+        <div className="form-group"><label className="form-label">Role</label><select className="form-select" value={form.role} onChange={e => set("role", e.target.value)}>{["admin", "editor", "hr", "member"].map(r => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}</select></div>
+        <label className="checkbox-row">
+          <input type="checkbox" checked={form.is_active} onChange={e => set("is_active", e.target.checked)} />
+          <span className="checkbox-label">Active</span>
+        </label>
+        {form._err && <p style={{ color: "#c0392b", fontSize: 12.5, margin: "4px 0 0" }}>{form._err}</p>}
+        <div className="modal-footer"><button className="cancel-btn" onClick={onClose}>Cancel</button><button className="submit-btn" onClick={handleSubmit} disabled={saving}>{saving ? "Creating..." : "Create User"}</button></div>
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
 //  ROOT
 // ══════════════════════════════════════════════════════════════════════════
 export default function AdminPanel() {
@@ -3417,6 +3589,7 @@ export default function AdminPanel() {
       {user && page==="board"     && <ManageBoard    user={user} onBack={back} onLogout={handleLogout} />}
       {user && page==="careers"   && <ManageCareers  user={user} onBack={back} onLogout={handleLogout} />}
       {user && page==="applicants" && <ManageApplicants user={user} onBack={back} onLogout={handleLogout} />}
+      {user && page==="users"     && <ManageUsers     user={user} onBack={back} onLogout={handleLogout} />}
       {user && page==="digital"   && <ManageDigitalServices user={user} onBack={back} onLogout={handleLogout} />}
       {showNews    && <ManageNews    user={user} onClose={() => setShowNews(false)}    onLogout={handleLogout} />}
       {showTrends  && <ManageTrends  user={user} onClose={() => setShowTrends(false)}  onLogout={handleLogout} />}
