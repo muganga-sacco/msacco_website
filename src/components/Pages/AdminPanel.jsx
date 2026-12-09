@@ -142,41 +142,47 @@ function toFrontendBoardMember(api) {
 
 function toApiJob(fp) {
   return {
-    title: fp.title,
-    department: fp.department,
-    location: fp.location || "Kigali",
-    employment_type: (fp.type || "full-time").toLowerCase(),
-    description: fp.desc || "",
-    requirements: fp.requirements || [],
-    benefits: fp.benefits || [],
-    key_deliverables: fp.key_deliverables || [],
-    skills_competencies: fp.skills_competencies || [],
-    personal_attributes: fp.personal_attributes || [],
-    application_procedures: fp.application_procedures || "",
-    salary_range: fp.salary_range || "",
-    deadline: fp.deadline || null,
-    max_age: fp.max_age ? parseInt(fp.max_age) : null,
+    notice_number:    fp.notice_number    || "",
+    notice_intro:     fp.notice_intro     || "",
+    position_title:   fp.position_title   || "",
+    staff_count:      fp.staff_count      ? parseInt(fp.staff_count, 10) : null,
+    employment_period: fp.employment_period || "",
+    job_purpose:      fp.job_purpose      || "",
+    publication_date: fp.publication_date  || null,
+    deadline:         fp.deadline          || null,
+    locations:        Array.isArray(fp.locations)
+      ? fp.locations.filter(l => l.area_name && l.area_name.trim())
+      : [],
+    responsibilities: Array.isArray(fp.responsibilities)
+      ? fp.responsibilities.filter(r => r.trim())
+      : [],
+    goals: Array.isArray(fp.goals)
+      ? fp.goals.filter(r => r.trim())
+      : [],
+    skills: Array.isArray(fp.skills)
+      ? fp.skills.filter(r => r.trim())
+      : [],
+    requirements: Array.isArray(fp.requirements)
+      ? fp.requirements.filter(r => r.trim())
+      : [],
   };
 }
 function toFrontendJob(api) {
-  const et = (api.employment_type || "").toLowerCase();
-  const type = et === "full-time" ? "Full-time" : et === "part-time" ? "Part-time" : et === "contract" ? "Contract" : et === "internship" ? "Internship" : et.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase());
   return {
-    id: api.id,
-    title: api.title,
-    department: api.department,
-    location: api.location,
-    type,
-    desc: api.description || "",
-    requirements: Array.isArray(api.requirements) ? api.requirements : [],
-    benefits: Array.isArray(api.benefits) ? api.benefits : [],
-    key_deliverables: Array.isArray(api.key_deliverables) ? api.key_deliverables : [],
-    skills_competencies: Array.isArray(api.skills_competencies) ? api.skills_competencies : [],
-    personal_attributes: Array.isArray(api.personal_attributes) ? api.personal_attributes : [],
-    application_procedures: api.application_procedures || "",
-    salary_range: api.salary_range || "",
-    deadline: api.deadline ? api.deadline.split("T")[0] : "",
-    max_age: api.max_age || "",
+    id:               api.id,
+    notice_number:    api.notice_number    || "",
+    notice_intro:     api.notice_intro     || "",
+    position_title:   api.position_title   || "",
+    staff_count:      api.staff_count      ?? "",
+    employment_period: api.employment_period || "",
+    job_purpose:      api.job_purpose      || "",
+    publication_date: api.publication_date  ? api.publication_date.split("T")[0] : "",
+    deadline:         api.deadline          ? api.deadline.split("T")[0] : "",
+    locations:        Array.isArray(api.locations)      ? api.locations      : [],
+    responsibilities: Array.isArray(api.responsibilities) ? api.responsibilities : [],
+    goals:            Array.isArray(api.goals)           ? api.goals           : [],
+    skills:           Array.isArray(api.skills)          ? api.skills          : [],
+    requirements:     Array.isArray(api.requirements)    ? api.requirements    : [],
   };
 }
 
@@ -1418,9 +1424,8 @@ function ApplicationDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead,
           {row("Gender", app.gender)}
           {row("Marital Status", app.marital_status)}
           {row("Position", app.job_title)}
-          {row("Department", app.job_department || app.department)}
-          {row("Job Type", app.job_employment_type)}
-          {row("Location", app.job_location)}
+          {app.job_notice_number && row("Notice N°", app.job_notice_number)}
+          {app.job_employment_period && row("Employment Period", app.job_employment_period)}
           {row("Applied On", fmtDate(app.created_at))}
 
           {/* Documents */}
@@ -1474,7 +1479,7 @@ function ApplicationsModal({ onClose, user, job }) {
   const isAdmin = ["admin", "hr"].includes(user?.role);
 
   useEffect(() => {
-    const url = `${API_BASE}/careers/applications${job ? `?career_id=${job.id}&limit=100` : ""}`;
+    const url = `${API_BASE}/careers/applications${job ? `?job_posting_id=${job.id}&limit=100` : ""}`;
     fetch(url, { headers: apiHeaders() })
       .then(r => r.json())
       .then(res => {
@@ -1530,7 +1535,7 @@ function ApplicationsModal({ onClose, user, job }) {
         <div className="modal-header">
           <div>
             <div className="modal-title">Job Applications</div>
-            <div className="modal-sub">{job ? `Applicants for: ${job.title}` : "People who applied to your job postings"}</div>
+            <div className="modal-sub">{job ? `Applicants for: ${job.position_title}` : "People who applied to your job postings"}</div>
           </div>
           <button className="modal-close" onClick={onClose}><CloseIcon /></button>
         </div>
@@ -1635,98 +1640,154 @@ function ApplicationsModal({ onClose, user, job }) {
 // ══════════════════════════════════════════════════════════════════════════
 //  MANAGE CAREERS
 // ══════════════════════════════════════════════════════════════════════════
+
+/** Dynamic list of location objects: { area_name, office_description } */
+function LocationList({ items, setItems }) {
+  const update = (i, field, v) => {
+    const a = items.map((it, idx) => idx === i ? { ...it, [field]: v } : it);
+    setItems(a);
+  };
+  const remove = (i) => setItems(items.filter((_, idx) => idx !== i));
+  const add = () => setItems([...items, { area_name: "", office_description: "" }]);
+  return (
+    <>
+      <div className="dyn-list">
+        {items.map((it, i) => (
+          <div key={i} style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10, background: "#fafaf7", border: "1px solid #e4e0d8", borderRadius: 8, padding: "10px 12px" }}>
+            <div className="dyn-row" style={{ alignItems: "center" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#1a4a2e" }}>Location {i + 1}</span>
+              {items.length > 1 && (
+                <button className="dyn-remove" onClick={() => remove(i)} type="button">×</button>
+              )}
+            </div>
+            <input
+              className="dyn-input"
+              placeholder="Area name (e.g., Nyagatare & Gatsibo Health Catchment Area)"
+              value={it.area_name}
+              onChange={e => update(i, "area_name", e.target.value)}
+            />
+            <input
+              className="dyn-input"
+              placeholder="Office description (e.g., Office based at Nyagatare Level 2 Teaching Hospital)"
+              value={it.office_description}
+              onChange={e => update(i, "office_description", e.target.value)}
+            />
+          </div>
+        ))}
+      </div>
+      <button className="add-dyn-btn" onClick={add} type="button"><PlusIcon /> Add Location</button>
+    </>
+  );
+}
+
 function JobModal({ initial, onClose, onSave }) {
   const isEdit = !!initial;
-  const blankArrays = { requirements: ["", ""], benefits: ["", ""], key_deliverables: ["", ""], skills_competencies: ["", ""], personal_attributes: ["", ""] };
+  const blank = {
+    notice_number:    "",
+    notice_intro:     "",
+    position_title:   "",
+    staff_count:      "",
+    employment_period: "",
+    job_purpose:      "",
+    publication_date: "",
+    deadline:         "",
+    locations:        [{ area_name: "", office_description: "" }],
+    responsibilities: ["", ""],
+    goals:            ["", ""],
+    skills:           ["", ""],
+    requirements:     ["", ""],
+  };
   const [form, setForm] = useState(initial
     ? {
         ...initial,
-        requirements:        [...(initial.requirements        || ["", ""])],
-        benefits:            [...(initial.benefits            || ["", ""])],
-        key_deliverables:    [...(initial.key_deliverables    || ["", ""])],
-        skills_competencies: [...(initial.skills_competencies || ["", ""])],
-        personal_attributes: [...(initial.personal_attributes || ["", ""])],
+        locations:        [...(initial.locations        || [{ area_name: "", office_description: "" }])],
+        responsibilities: [...(initial.responsibilities  || ["", ""])],
+        goals:            [...(initial.goals             || ["", ""])],
+        skills:           [...(initial.skills            || ["", ""])],
+        requirements:     [...(initial.requirements      || ["", ""])],
       }
-    : { title: "", department: "", location: "", type: "Full-time", desc: "",
-        salary_range: "", application_procedures: "", deadline: "", max_age: "",
-        ...blankArrays }
+    : { ...blank }
   );
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
   const handleSave = () => {
-    if (!form.title.trim() || !form.department.trim()) return;
-    onSave({
-      ...form,
-      requirements:        form.requirements.filter(r => r.trim()),
-      benefits:            form.benefits.filter(r => r.trim()),
-      key_deliverables:    form.key_deliverables.filter(r => r.trim()),
-      skills_competencies: form.skills_competencies.filter(r => r.trim()),
-      personal_attributes: form.personal_attributes.filter(r => r.trim()),
-    });
+    if (!form.position_title.trim() || !form.notice_number.trim()) return;
+    onSave(form);
   };
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal">
         <div className="modal-header">
-          <div><div className="modal-title">{isEdit ? "Edit Job Posting" : "Add New Job Posting"}</div><div className="modal-sub">Fill in the job details below</div></div>
+          <div><div className="modal-title">{isEdit ? "Edit Job Posting" : "Add New Job Posting"}</div><div className="modal-sub">Recruitment notice details</div></div>
           <button className="modal-close" onClick={onClose}><CloseIcon /></button>
         </div>
 
-        <div className="form-group"><label className="form-label">Job Title</label><input className="form-input" placeholder="e.g., Loan Officer" value={form.title} onChange={e => set("title", e.target.value)} /></div>
+        <div className="form-group">
+          <label className="form-label">Notice Number *</label>
+          <input className="form-input" placeholder="e.g., 001/11/2026" value={form.notice_number} onChange={e => set("notice_number", e.target.value)} />
+        </div>
 
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Department</label><input className="form-input" placeholder="e.g., Credit Department" value={form.department} onChange={e => set("department", e.target.value)} /></div>
-          <div className="form-group"><label className="form-label">Location</label><input className="form-input" placeholder="e.g., Kigali" value={form.location} onChange={e => set("location", e.target.value)} /></div>
+        <div className="form-group">
+          <label className="form-label">Notice Introduction *</label>
+          <textarea className="form-textarea" rows={3} placeholder="e.g., MUGANGA SACCO wishes to recruit the competent and self-driven staff…" value={form.notice_intro} onChange={e => set("notice_intro", e.target.value)} />
         </div>
 
         <div className="form-row">
           <div className="form-group">
-            <label className="form-label">Job Type</label>
-            <select className="form-select" value={form.type} onChange={e => set("type", e.target.value)}>
-              <option value="Full-time">Full-time</option>
-              <option value="Part-time">Part-time</option>
-              <option value="Contract">Contract</option>
-              <option value="Internship">Internship</option>
-            </select>
+            <label className="form-label">Position Title *</label>
+            <input className="form-input" placeholder="e.g., Customer Relationship Officer" value={form.position_title} onChange={e => set("position_title", e.target.value)} />
           </div>
-          <div className="form-group"><label className="form-label">Salary Range</label><input className="form-input" placeholder="e.g., 500,000 - 800,000 RWF" value={form.salary_range} onChange={e => set("salary_range", e.target.value)} /></div>
-        </div>
-
-        <div className="form-group"><label className="form-label">Description</label><textarea className="form-textarea" placeholder="Brief job description" value={form.desc} onChange={e => set("desc", e.target.value)} /></div>
-
-        <div className="form-group">
-          <label className="form-label">Requirements</label>
-          <DynList items={form.requirements} setItems={v => set("requirements", v)} placeholder="Requirement" />
+          <div className="form-group">
+            <label className="form-label">Number of Staff Needed</label>
+            <input className="form-input" type="number" min="1" placeholder="e.g., 2" value={form.staff_count} onChange={e => set("staff_count", e.target.value)} />
+          </div>
         </div>
 
         <div className="form-group">
-          <label className="form-label">Key Deliverables</label>
-          <DynList items={form.key_deliverables} setItems={v => set("key_deliverables", v)} placeholder="Deliverable" />
+          <label className="form-label">Employment Period *</label>
+          <input className="form-input" placeholder="e.g., Open-ended period (Full-time)" value={form.employment_period} onChange={e => set("employment_period", e.target.value)} />
+        </div>
+
+        <div className="form-row">
+          <div className="form-group">
+            <label className="form-label">Publication Date</label>
+            <input className="form-input" type="date" value={form.publication_date} onChange={e => set("publication_date", e.target.value)} />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Deadline to Apply</label>
+            <input className="form-input" type="date" value={form.deadline} onChange={e => set("deadline", e.target.value)} />
+          </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Job Purpose</label>
+          <textarea className="form-textarea" rows={3} placeholder="Describe the job purpose…" value={form.job_purpose} onChange={e => set("job_purpose", e.target.value)} />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Working Locations</label>
+          <LocationList items={form.locations} setItems={v => set("locations", v)} />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Key Responsibilities</label>
+          <DynList items={form.responsibilities} setItems={v => set("responsibilities", v)} placeholder="Responsibility" />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Key Measurable Goals</label>
+          <DynList items={form.goals} setItems={v => set("goals", v)} placeholder="Goal" />
         </div>
 
         <div className="form-group">
           <label className="form-label">Skills &amp; Competencies</label>
-          <DynList items={form.skills_competencies} setItems={v => set("skills_competencies", v)} placeholder="Skill / Competency" />
+          <DynList items={form.skills} setItems={v => set("skills", v)} placeholder="Skill / Competency" />
         </div>
 
         <div className="form-group">
-          <label className="form-label">Personal Attributes</label>
-          <DynList items={form.personal_attributes} setItems={v => set("personal_attributes", v)} placeholder="Attribute" />
-        </div>
-
-        <div className="form-group">
-          <label className="form-label">Benefits</label>
-          <DynList items={form.benefits} setItems={v => set("benefits", v)} placeholder="Benefit" />
-        </div>
-
-        <div className="form-group">
-          <label className="form-label">Job Application Procedures</label>
-          <textarea className="form-textarea" placeholder="Describe how candidates should apply…" value={form.application_procedures} onChange={e => set("application_procedures", e.target.value)} />
-        </div>
-
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Maximum Age</label><input className="form-input" type="number" placeholder="e.g., 40" value={form.max_age} onChange={e => set("max_age", e.target.value)} /></div>
-          <div className="form-group"><label className="form-label">Deadline to Apply</label><input className="form-input" type="date" value={form.deadline} onChange={e => set("deadline", e.target.value)} /></div>
+          <label className="form-label">Requirements</label>
+          <DynList items={form.requirements} setItems={v => set("requirements", v)} placeholder="Requirement" />
         </div>
 
         <div className="modal-footer">
@@ -1781,14 +1842,18 @@ function ManageCareers({ user, onBack, onLogout }) {
     } catch (e) { fire(e.message, "#c0392b"); }
   };
 
-  const fmtDate = d => { if (!d) return ""; const [y, m, day] = d.split("-"); return `${day}/${m}/${y}`; };
+  const fmtDate = d => {
+    if (!d) return "";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
 
   return (
     <div className="mgmt-root">
       <TopNav user={user} onLogout={onLogout} /><SubHeader title="Manage Careers" onBack={onBack} />
       <main className="mgmt-main">
         <div className="mgmt-header">
-          <div><h1 className="mgmt-page-title">Job Openings</h1><p className="page-sub">Manage career opportunities</p></div>
+          <div><h1 className="mgmt-page-title">Job Openings</h1><p className="page-sub">Manage recruitment notices</p></div>
           <div style={{ display: "flex", gap: 10 }}>
             <button className="add-btn" style={{ background: "#2d6a4f" }} onClick={() => setShowExamResults(true)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" width="16" height="16"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
@@ -1806,12 +1871,20 @@ function ManageCareers({ user, onBack, onLogout }) {
               <div className="job-card" key={j.id}>
                 <div className="job-card-left">
                   <div className="job-card-top">
-                    <span className={jobTypeBadge(j.type)}>{j.type}</span>
-                    <span className="badge badge-dept">{j.department}</span>
+                    <span className="badge badge-fulltime">{j.employment_period || "Open-ended"}</span>
+                    {j.notice_number && (
+                      <span className="badge badge-dept">N° {j.notice_number}</span>
+                    )}
                   </div>
-                  <div className="job-title">{j.title}</div>
-                  <div className="job-location">{j.location}</div>
-                  <div className="job-desc">{j.desc}</div>
+                  <div className="job-title">{j.position_title}</div>
+                  {j.notice_intro && (
+                    <div className="job-desc" style={{ marginBottom: 6 }}>{j.notice_intro}</div>
+                  )}
+                  {j.staff_count && (
+                    <div style={{ fontSize: "0.78rem", color: "#6a7a6a", marginBottom: 4 }}>
+                      Staff needed: <strong>{j.staff_count}</strong>
+                    </div>
+                  )}
                   <div className="card-actions">
                     <button className="edit-btn" onClick={() => setEditing(j)}><EditIcon /> Edit</button>
                     <button className="delete-btn" onClick={() => setDeleting(j)}><TrashIcon /> Delete</button>
@@ -1819,7 +1892,7 @@ function ManageCareers({ user, onBack, onLogout }) {
                       <UsersIcon size={14} /> Applicants
                     </button>
                   </div>
-                  {(j.postedDate || j.deadline) && <div className="job-meta">Deadline: {fmtDate(j.deadline || j.postedDate)}</div>}
+                  {j.deadline && <div className="job-meta">Deadline: {fmtDate(j.deadline)}</div>}
                 </div>
                 <div className="job-card-right">
                   <span className="job-icon-muted"><BriefcaseIcon size={20} /></span>
@@ -1832,7 +1905,7 @@ function ManageCareers({ user, onBack, onLogout }) {
 
       {showAdd  && <JobModal onClose={() => setShowAdd(false)} onSave={handleCreate} />}
       {editing  && <JobModal initial={editing} onClose={() => setEditing(null)} onSave={handleUpdate} />}
-      {deleting && <ConfirmModal name={deleting.title} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
+      {deleting && <ConfirmModal name={deleting.position_title} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
       {showExamResults && <ExamResultsModal user={user} onClose={() => setShowExamResults(false)} />}
       {viewApplicantsJob && <ApplicationsModal user={user} job={viewApplicantsJob} onClose={() => setViewApplicantsJob(null)} />}
       {Toast}
