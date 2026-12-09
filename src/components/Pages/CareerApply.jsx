@@ -6,11 +6,22 @@ const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
 
 const TABS = ["Personal Info", "Documents", "References"];
 
-function renderBulletSection(heading, items) {
+function formatDate(d) {
+  if (!d) return "";
+  try {
+    return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  } catch {
+    return d;
+  }
+}
+
+function BulletSection({ heading, items }) {
   if (!Array.isArray(items) || items.length === 0) return null;
   return (
     <div style={{ marginBottom: 16 }}>
-      <h4 style={{ fontFamily: "'Source Sans 3', sans-serif", fontSize: "0.88rem", fontWeight: 700, color: "#1a1a14", marginBottom: 6 }}>{heading}</h4>
+      <h4 style={{ fontFamily: "Arial, sans-serif", fontSize: "0.88rem", fontWeight: 700, color: "#1a1a14", marginBottom: 6, textTransform: "uppercase" }}>
+        {heading}
+      </h4>
       <ul style={{ listStyle: "disc", paddingLeft: 20, margin: 0 }}>
         {items.map((item, i) => (
           <li key={i} style={{ fontSize: "0.84rem", color: "#5a5a4a", lineHeight: 1.65 }}>{item}</li>
@@ -60,11 +71,11 @@ export default function CareerApply() {
           const d = j.data;
           setJob({
             ...d,
+            locations: Array.isArray(d.locations) ? d.locations : [],
+            responsibilities: Array.isArray(d.responsibilities) ? d.responsibilities : [],
+            goals: Array.isArray(d.goals) ? d.goals : [],
+            skills: Array.isArray(d.skills) ? d.skills : [],
             requirements: Array.isArray(d.requirements) ? d.requirements : [],
-            benefits: Array.isArray(d.benefits) ? d.benefits : [],
-            key_deliverables: Array.isArray(d.key_deliverables) ? d.key_deliverables : [],
-            skills_competencies: Array.isArray(d.skills_competencies) ? d.skills_competencies : [],
-            personal_attributes: Array.isArray(d.personal_attributes) ? d.personal_attributes : [],
           });
         }
       } catch (_) {}
@@ -125,7 +136,8 @@ export default function CareerApply() {
     setSubmitting(true);
     try {
       const fd = new FormData();
-      fd.append("career_id", jobId);
+      // Use job_posting_id per updated API contract
+      fd.append("job_posting_id", jobId);
       Object.entries(form).forEach(([k, val]) => fd.append(k, val));
       Object.entries(files).forEach(([k, file]) => { if (file) fd.append(k, file); });
 
@@ -134,7 +146,7 @@ export default function CareerApply() {
       if (!j.success) throw new Error(j.message || "Submission failed");
       captureEvent("career_application_submitted", {
         job_id: jobId,
-        employment_type: job?.employment_type,
+        employment_period: job?.employment_period,
       });
       logInfo("career application submission completed", {
         flow: "career_application_submission",
@@ -144,7 +156,7 @@ export default function CareerApply() {
       setSubmitted(true);
     } catch (err) {
       captureException(err, { flow: "career_application_submission", job_id: jobId });
-      logError("career application submission completed", {
+      logError("career application submission failed", {
         flow: "career_application_submission",
         status: "failed",
         job_id: jobId,
@@ -181,18 +193,16 @@ export default function CareerApply() {
 
   return (
     <div style={{ maxWidth: 680, margin: "0 auto", padding: "40px 20px 80px", fontFamily: "'Source Sans 3', sans-serif" }}>
-
-
       <Link to="/careers" style={{ color: "#7a7a6a", fontSize: "0.85rem", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4, marginBottom: 24 }}>
         ← Back to careers
       </Link>
 
       <h1 style={{ fontFamily: "Arial, sans-serif", fontSize: "1.7rem", color: "#1a1a14", marginBottom: 4 }}>
-        Apply for {job ? job.title : "this position"}
+        Apply for {job ? job.position_title : "this position"}
       </h1>
-      {job && (
+      {job && job.employment_period && (
         <p style={{ color: "#7a7a6a", fontSize: "0.92rem", marginBottom: 28 }}>
-          {job.department} — {job.location}
+          {job.employment_period}
         </p>
       )}
 
@@ -201,32 +211,30 @@ export default function CareerApply() {
         <div style={{ marginBottom: 32 }}>
           {/* Meta bar */}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
-            {job.salary_range && (
-              <div style={{ background: "#e8f0eb", borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem" }}>
-                <span style={{ color: "#6a7a6a", fontWeight: 600, display: "block", fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 2 }}>Salary Range</span>
-                <span style={{ color: "#1a4a2e", fontWeight: 700 }}>{job.salary_range}</span>
-              </div>
-            )}
             {job.deadline && (
               <div style={{ background: "#fdecea", borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem" }}>
                 <span style={{ color: "#9a5a4a", fontWeight: 600, display: "block", fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 2 }}>Deadline</span>
                 <span style={{ color: "#c1440e", fontWeight: 700 }}>
-                  {new Date(job.deadline).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                  {formatDate(job.deadline)}
                 </span>
               </div>
             )}
-            {job.max_age && (
-              <div style={{ background: "#f0ede6", borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem" }}>
-                <span style={{ color: "#8a7a6a", fontWeight: 600, display: "block", fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 2 }}>Max Age</span>
-                <span style={{ color: "#1a1a14", fontWeight: 700 }}>{job.max_age} years</span>
+            {job.publication_date && (
+              <div style={{ background: "#e8f0eb", borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem" }}>
+                <span style={{ color: "#6a7a6a", fontWeight: 600, display: "block", fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 2 }}>Published</span>
+                <span style={{ color: "#1a4a2e", fontWeight: 700 }}>{formatDate(job.publication_date)}</span>
               </div>
             )}
-            {job.employment_type && (
+            {job.staff_count != null && (
               <div style={{ background: "#f0ede6", borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem" }}>
-                <span style={{ color: "#8a7a6a", fontWeight: 600, display: "block", fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 2 }}>Type</span>
-                <span style={{ color: "#1a1a14", fontWeight: 700 }}>
-                  {job.employment_type.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase())}
-                </span>
+                <span style={{ color: "#8a7a6a", fontWeight: 600, display: "block", fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 2 }}>Staff Needed</span>
+                <span style={{ color: "#1a1a14", fontWeight: 700 }}>{job.staff_count}</span>
+              </div>
+            )}
+            {job.employment_period && (
+              <div style={{ background: "#f0ede6", borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem" }}>
+                <span style={{ color: "#8a7a6a", fontWeight: 600, display: "block", fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 2 }}>Employment Period</span>
+                <span style={{ color: "#1a1a14", fontWeight: 700 }}>{job.employment_period}</span>
               </div>
             )}
           </div>
@@ -249,23 +257,56 @@ export default function CareerApply() {
           </button>
 
           {showJobDetail && (
-            <div style={{ background: "#fafaf7", border: "1px solid #e4e0d8", borderRadius: 12, padding: "24px 22px", marginTop: 12 }}>
-              {job.description && (
-                <p style={{ fontSize: "0.88rem", color: "#5a5a4a", lineHeight: 1.65, marginBottom: 16 }}>{job.description}</p>
+            <div style={{
+              background: "#fafaf7", border: "1px solid #e4e0d8", borderRadius: 12,
+              padding: "28px 26px", marginTop: 12, fontFamily: "Arial, sans-serif",
+              fontSize: "0.9rem", lineHeight: 1.6,
+            }}>
+              {/* Notice header */}
+              {job.notice_number && (
+                <p style={{ fontWeight: 700, fontSize: "0.9rem", textTransform: "uppercase", margin: "0 0 8px" }}>
+                  RECRUITMENT NOTICE N° {job.notice_number}
+                </p>
               )}
-              {renderBulletSection("Requirements", job.requirements)}
-              {renderBulletSection("Key Deliverables", job.key_deliverables)}
-              {renderBulletSection("Skills & Competencies", job.skills_competencies)}
-              {renderBulletSection("Personal Attributes", job.personal_attributes)}
-              {renderBulletSection("Benefits", job.benefits)}
-              {job.application_procedures && (
-                <div style={{ marginBottom: 16 }}>
-                  <h4 style={{ fontFamily: "'Source Sans 3', sans-serif", fontSize: "0.88rem", fontWeight: 700, color: "#1a1a14", marginBottom: 6 }}>How to Apply</h4>
-                  {job.application_procedures.split(/\n+/).map((line, i) =>
-                    line.trim() ? <p key={i} style={{ fontSize: "0.85rem", color: "#5a5a4a", lineHeight: 1.6, margin: "0 0 4px" }}>{line.trim()}</p> : null
-                  )}
-                </div>
+              {job.notice_intro && (
+                <p style={{ margin: "0 0 16px", color: "#1a1a14", textAlign: "justify" }}>{job.notice_intro}</p>
               )}
+
+              {/* Recruitment details */}
+              <h4 style={{ fontSize: "0.88rem", fontWeight: 700, color: "#1a1a14", textTransform: "uppercase", margin: "0 0 8px" }}>
+                1. Recruitment Details:
+              </h4>
+              <p style={{ margin: "0 0 4px" }}>Position: <strong>{job.position_title}</strong></p>
+              {job.staff_count != null && (
+                <p style={{ margin: "0 0 4px" }}>Number of needed staff members: <strong>{job.staff_count}</strong></p>
+              )}
+              {job.employment_period && (
+                <p style={{ margin: "0 0 10px" }}>Employment period: <strong>{job.employment_period}</strong></p>
+              )}
+              {job.locations?.length > 0 && (
+                <>
+                  <p style={{ margin: "0 0 4px", fontWeight: 700 }}>Working place:</p>
+                  <ul style={{ margin: "0 0 12px", paddingLeft: 22 }}>
+                    {job.locations.map((loc, i) => (
+                      <li key={i} style={{ marginBottom: 4, color: "#1a1a14" }}>
+                        {loc.area_name}
+                        {loc.office_description && <span style={{ color: "#1a4a2e" }}> ({loc.office_description})</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {job.job_purpose && (
+                <>
+                  <p style={{ fontWeight: 700, textTransform: "uppercase", margin: "12px 0 6px" }}>Job Purpose Statement</p>
+                  <p style={{ margin: "0 0 12px", color: "#1a1a14", textAlign: "justify" }}>{job.job_purpose}</p>
+                </>
+              )}
+
+              <BulletSection heading="2. Key Responsibilities" items={job.responsibilities} />
+              <BulletSection heading="3. Key Measurable Goals" items={job.goals} />
+              <BulletSection heading="4. Skills & Competencies" items={job.skills} />
+              <BulletSection heading="5. Requirements" items={job.requirements} />
             </div>
           )}
         </div>
