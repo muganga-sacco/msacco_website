@@ -61,6 +61,33 @@ function formatDate(d) {
   }
 }
 
+function ResponsibilityGroups({ groups, items }) {
+  const titled = Array.isArray(groups) && groups.some(g => (g.title || "").trim());
+  const source = titled
+    ? groups.filter(g => Array.isArray(g.items) && g.items.length)
+    : [{ title: "", items: items || [] }];
+  if (!source.some(g => g.items?.length)) return null;
+  let letter = 0;
+  return (
+    <>
+      {source.map((g, i) => (
+        <div key={i}>
+          {g.title && (
+            <p style={{ fontWeight: 700, margin: "14px 0 6px", color: "#1a1a14" }}>
+              {String.fromCharCode(65 + letter++)}. {g.title}
+            </p>
+          )}
+          <ul style={{ margin: "6px 0 0 0", paddingLeft: 22 }}>
+            {g.items.map((item, n) => (
+              <li key={n} style={{ marginBottom: 4, lineHeight: 1.65, color: "#1a1a14", fontSize: "0.9rem" }}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </>
+  );
+}
+
 // ── A4-style recruitment notice rendered inside the detail modal ──────────
 function RecruitmentNotice({ job }) {
   const bulletList = (items) =>
@@ -125,6 +152,11 @@ function RecruitmentNotice({ job }) {
       <p style={{ margin: "0 0 6px" }}>
         Position: <strong>{job.position_title}</strong>
       </p>
+      {job.department && (
+        <p style={{ margin: "0 0 6px" }}>
+          Department: <strong>{job.department}</strong>
+        </p>
+      )}
       {job.staff_count != null && (
         <p style={{ margin: "0 0 6px" }}>
           Number of needed staff members: <strong>{job.staff_count}</strong>
@@ -162,10 +194,11 @@ function RecruitmentNotice({ job }) {
       )}
 
       {/* Section 2 — Key Responsibilities */}
-      {Array.isArray(job.responsibilities) && job.responsibilities.length > 0 && (
+      {((Array.isArray(job.responsibility_groups) && job.responsibility_groups.some(g => g.items?.length))
+        || (Array.isArray(job.responsibilities) && job.responsibilities.length > 0)) && (
         <>
           {sectionHead("2. Key Responsibilities")}
-          {bulletList(job.responsibilities)}
+          <ResponsibilityGroups groups={job.responsibility_groups} items={job.responsibilities} />
         </>
       )}
 
@@ -191,6 +224,20 @@ function RecruitmentNotice({ job }) {
           {sectionHead("5. Requirements")}
           {bulletList(job.requirements)}
         </>
+      )}
+
+      {job.notice && (
+        <p style={{
+          fontWeight: 700,
+          fontSize: "1rem",
+          margin: "22px 0 0",
+          paddingTop: 14,
+          borderTop: "3px solid #1a4a2e",
+          lineHeight: 1.5,
+          color: "#111",
+        }}>
+          {job.notice}
+        </p>
       )}
     </div>
   );
@@ -349,8 +396,11 @@ export default function Careers() {
             (json.data || []).map((j) => ({
               id: j.id,
               notice_number: j.notice_number || "",
+              notice: j.notice || "",
               notice_intro: j.notice_intro || "",
               position_title: j.position_title || "",
+              department: j.department || "",
+              locations: Array.isArray(j.locations) ? j.locations : [],
               employment_period: j.employment_period || "",
               staff_count: j.staff_count ?? null,
               publication_date: j.publication_date || "",
@@ -378,8 +428,10 @@ export default function Careers() {
         setSelectedJob({
           id: d.id,
           notice_number: d.notice_number || "",
+          notice: d.notice || "",
           notice_intro: d.notice_intro || "",
           position_title: d.position_title || "",
+          department: d.department || "",
           employment_period: d.employment_period || "",
           staff_count: d.staff_count ?? null,
           job_purpose: d.job_purpose || "",
@@ -387,6 +439,7 @@ export default function Careers() {
           deadline: d.deadline || "",
           locations: Array.isArray(d.locations) ? d.locations : [],
           responsibilities: Array.isArray(d.responsibilities) ? d.responsibilities : [],
+          responsibility_groups: Array.isArray(d.responsibility_groups) ? d.responsibility_groups : [],
           goals: Array.isArray(d.goals) ? d.goals : [],
           skills: Array.isArray(d.skills) ? d.skills : [],
           requirements: Array.isArray(d.requirements) ? d.requirements : [],
@@ -460,9 +513,22 @@ export default function Careers() {
                   </div>
                 )}
 
-                <div className="job-title">{job.position_title}</div>
+                <div className="job-title">Position: {job.position_title}</div>
 
-                {/* Notice intro */}
+                {(job.department || (job.locations || []).some(l => l.area_name)) && (
+                  <div className="job-details" style={{ flexDirection: "column", gap: 4, margin: "6px 0 8px" }}>
+                    {job.department && (
+                      <span className="job-detail"><strong>Department:</strong> {job.department}</span>
+                    )}
+                    {(job.locations || []).some(l => l.area_name) && (
+                      <span className="job-detail">
+                        <strong>Location:</strong>{" "}
+                        {(job.locations || []).map(l => l.area_name).filter(Boolean).join(", ")}
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {job.notice_intro && (
                   <p className="job-desc" style={{ marginBottom: 8 }}>{job.notice_intro}</p>
                 )}
