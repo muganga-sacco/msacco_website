@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+﻿import { useState, useEffect } from "react";
 
 // ══════════════════════════════════════════════════════════════════════════
 //  ICONS
@@ -55,6 +55,40 @@ function apiHeaders() {
   };
 }
 
+// Normalize an application row: API uses has_read (snake_case), frontend uses hasRead
+function toFrontendApplication(a) {
+  if (!a) return a;
+  return { ...a, hasRead: a.has_read !== undefined ? !!a.has_read : !!a.hasRead };
+}
+
+// Toggle read/unread on the server. Returns a promise resolving to the new has_read value.
+function toggleApplicationRead(id, hasRead) {
+  return fetch(`${API_BASE}/careers/applications/${id}/read`, {
+    method: "PATCH",
+    headers: apiHeaders(),
+    body: JSON.stringify({ has_read: hasRead }),
+  })
+    .then(r => {
+      if (r.status === 401) throw new Error("Session expired — please log in again");
+      if (r.status === 403) throw new Error("You don't have permission to update applications");
+      return r.json();
+    })
+    .then(j => {
+      if (!j.success) throw new Error(j.message || "Update failed");
+      return j.data?.has_read !== undefined ? !!j.data.has_read : hasRead;
+    });
+}
+
+function NewBadge() {
+  return (
+    <span style={{
+      display: "inline-block", background: "#fdeaea", color: "#c0392b",
+      fontSize: "0.62rem", fontWeight: 700, padding: "2px 8px", borderRadius: 10,
+      marginLeft: 8, letterSpacing: "0.05em", verticalAlign: "middle", whiteSpace: "nowrap"
+    }}>NEW</span>
+  );
+}
+
 function toApiProduct(fp) {
   const typeMap = { loan: "loan", savings: "savings" };
   return {
@@ -108,41 +142,47 @@ function toFrontendBoardMember(api) {
 
 function toApiJob(fp) {
   return {
-    title: fp.title,
-    department: fp.department,
-    location: fp.location || "Kigali",
-    employment_type: (fp.type || "full-time").toLowerCase(),
-    description: fp.desc || "",
-    requirements: fp.requirements || [],
-    benefits: fp.benefits || [],
-    key_deliverables: fp.key_deliverables || [],
-    skills_competencies: fp.skills_competencies || [],
-    personal_attributes: fp.personal_attributes || [],
-    application_procedures: fp.application_procedures || "",
-    salary_range: fp.salary_range || "",
-    deadline: fp.deadline || null,
-    max_age: fp.max_age ? parseInt(fp.max_age) : null,
+    notice_number:    fp.notice_number    || "",
+    notice_intro:     fp.notice_intro     || "",
+    position_title:   fp.position_title   || "",
+    staff_count:      fp.staff_count      ? parseInt(fp.staff_count, 10) : null,
+    employment_period: fp.employment_period || "",
+    job_purpose:      fp.job_purpose      || "",
+    publication_date: fp.publication_date  || null,
+    deadline:         fp.deadline          || null,
+    locations:        Array.isArray(fp.locations)
+      ? fp.locations.filter(l => l.area_name && l.area_name.trim())
+      : [],
+    responsibilities: Array.isArray(fp.responsibilities)
+      ? fp.responsibilities.filter(r => r.trim())
+      : [],
+    goals: Array.isArray(fp.goals)
+      ? fp.goals.filter(r => r.trim())
+      : [],
+    skills: Array.isArray(fp.skills)
+      ? fp.skills.filter(r => r.trim())
+      : [],
+    requirements: Array.isArray(fp.requirements)
+      ? fp.requirements.filter(r => r.trim())
+      : [],
   };
 }
 function toFrontendJob(api) {
-  const et = (api.employment_type || "").toLowerCase();
-  const type = et === "full-time" ? "Full-time" : et === "part-time" ? "Part-time" : et === "contract" ? "Contract" : et === "internship" ? "Internship" : et.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase());
   return {
-    id: api.id,
-    title: api.title,
-    department: api.department,
-    location: api.location,
-    type,
-    desc: api.description || "",
-    requirements: Array.isArray(api.requirements) ? api.requirements : [],
-    benefits: Array.isArray(api.benefits) ? api.benefits : [],
-    key_deliverables: Array.isArray(api.key_deliverables) ? api.key_deliverables : [],
-    skills_competencies: Array.isArray(api.skills_competencies) ? api.skills_competencies : [],
-    personal_attributes: Array.isArray(api.personal_attributes) ? api.personal_attributes : [],
-    application_procedures: api.application_procedures || "",
-    salary_range: api.salary_range || "",
-    deadline: api.deadline ? api.deadline.split("T")[0] : "",
-    max_age: api.max_age || "",
+    id:               api.id,
+    notice_number:    api.notice_number    || "",
+    notice_intro:     api.notice_intro     || "",
+    position_title:   api.position_title   || "",
+    staff_count:      api.staff_count      ?? "",
+    employment_period: api.employment_period || "",
+    job_purpose:      api.job_purpose      || "",
+    publication_date: api.publication_date  ? api.publication_date.split("T")[0] : "",
+    deadline:         api.deadline          ? api.deadline.split("T")[0] : "",
+    locations:        Array.isArray(api.locations)      ? api.locations      : [],
+    responsibilities: Array.isArray(api.responsibilities) ? api.responsibilities : [],
+    goals:            Array.isArray(api.goals)           ? api.goals           : [],
+    skills:           Array.isArray(api.skills)          ? api.skills          : [],
+    requirements:     Array.isArray(api.requirements)    ? api.requirements    : [],
   };
 }
 
@@ -1203,100 +1243,551 @@ function ExamResultsModal({ onClose, user }) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
+//  APPLICATION DETAIL MODAL
+// ══════════════════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════════════
+//  REFERENCES MODAL
+// ════════════════════════════════════════════════════════════════════════
+function ReferencesModal({ app, onClose }) {
+  const refs = [
+    { label: "Reference 1", name: app.reference_1_name, email: app.reference_1_email, phone: app.reference_1_phone },
+    { label: "Reference 2", name: app.reference_2_name, email: app.reference_2_email, phone: app.reference_2_phone },
+    { label: "Reference 3", name: app.reference_3_name, email: app.reference_3_email, phone: app.reference_3_phone },
+  ].filter(r => r.name);
+
+  const downloadPDF = () => {
+    const rows = refs.map(r =>
+      '<tr><td>' + r.label + '</td><td>' + r.name + '</td><td>' + (r.email || '—') + '</td><td>' + (r.phone || '—') + '</td></tr>'
+    ).join('');
+    const html =
+      '<!DOCTYPE html><html><head><meta charset="utf-8"/>' +
+      '<title>References – ' + (app.full_name || 'Applicant') + '</title>' +
+      '<style>' +
+      'body{font-family:Arial,sans-serif;padding:32px;color:#1a1a14}' +
+      'h2{color:#1a4a2e;margin-bottom:4px}' +
+      '.sub{color:#555;font-size:0.9rem;margin-bottom:20px}' +
+      'table{width:100%;border-collapse:collapse;font-size:0.9rem}' +
+      'th{background:#1a4a2e;color:#fff;padding:10px 12px;text-align:left;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.04em}' +
+      'td{padding:10px 12px;border-bottom:1px solid #e8e4da}' +
+      'tr:nth-child(even) td{background:#f7f5f0}' +
+      '</style></head><body>' +
+      '<h2>References</h2>' +
+      '<div class="sub">Applicant: <strong>' + (app.full_name || '') + '</strong> &nbsp;|&nbsp; Position: ' + (app.job_title || '—') + '</div>' +
+      '<table><thead><tr><th>#</th><th>Name</th><th>Email</th><th>Phone</th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table>' +
+      '</body></html>';
+    const w = window.open('', '_blank', 'width=800,height=560');
+    w.document.write(html);
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 400);
+  };
+
+  const downloadExcel = () => {
+    const esc = v => '"' + (v || '').replace(/"/g, '""') + '"';
+    const csv = [
+      'Reference,Name,Email,Phone',
+      ...refs.map(r => [esc(r.label), esc(r.name), esc(r.email), esc(r.phone)].join(','))
+    ].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'references-' + (app.full_name || 'applicant').replace(/\s+/g, '-') + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="modal-overlay" style={{ zIndex: 1300 }} onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ maxWidth: 640, width: "100%" }}>
+        <div className="modal-header">
+          <div>
+            <div className="modal-title">References</div>
+            <div className="modal-sub">{app.full_name}</div>
+          </div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+
+        {refs.length === 0 ? (
+          <div style={{ padding: "32px 0", textAlign: "center", color: "#9a9a8a", fontSize: "0.9rem" }}>
+            No references provided.
+          </div>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+              <thead>
+                <tr style={{ background: "#1a4a2e" }}>
+                  {["#", "Name", "Email", "Phone"].map(h => (
+                    <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#fff", fontWeight: 700, fontSize: "0.76rem", textTransform: "uppercase", letterSpacing: "0.04em", whiteSpace: "nowrap" }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {refs.map((r, i) => (
+                  <tr key={i} style={{ background: i % 2 === 0 ? "#fff" : "#f7f5f0" }}>
+                    <td style={{ padding: "10px 14px", color: "#7a7a6a", fontWeight: 700, fontSize: "0.78rem", textTransform: "uppercase" }}>{r.label}</td>
+                    <td style={{ padding: "10px 14px", fontWeight: 600, color: "#1a1a14" }}>{r.name}</td>
+                    <td style={{ padding: "10px 14px", color: "#2d6a4f" }}>{r.email || <span style={{ color: "#bbb" }}>—</span>}</td>
+                    <td style={{ padding: "10px 14px", color: "#555" }}>{r.phone || <span style={{ color: "#bbb" }}>—</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="modal-footer" style={{ marginTop: 16, justifyContent: "flex-end", gap: 8 }}>
+          <button className="cancel-btn" onClick={downloadPDF} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="14" height="14"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Export PDF
+          </button>
+          <button className="cancel-btn" onClick={downloadExcel} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="14" height="14"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+            Export Excel
+          </button>
+          <button className="cancel-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ApplicationDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead, readBusy }) {
+  const [showRefs, setShowRefs] = useState(false);
+  const fmtDate = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
+  // Build a full URL for a file path stored as "/uploads/filename"
+  const fileUrl = path => path ? `${API_ORIGIN}${path}` : null;
+
+  const row = (label, value) => (
+    <div style={{ display: "flex", gap: 12, padding: "10px 0", borderBottom: "1px solid #f0ece4" }}>
+      <span style={{ width: 160, flexShrink: 0, fontWeight: 600, fontSize: "0.82rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.03em" }}>{label}</span>
+      <span style={{ flex: 1, fontSize: "0.9rem", color: "#1a1a14", wordBreak: "break-word" }}>{value || "—"}</span>
+    </div>
+  );
+  const fileRow = (label, path, name) => {
+    const url = fileUrl(path);
+    return (
+      <div style={{ display: "flex", gap: 12, padding: "10px 0", borderBottom: "1px solid #f0ece4" }}>
+        <span style={{ width: 160, flexShrink: 0, fontWeight: 600, fontSize: "0.82rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.03em" }}>{label}</span>
+        {url
+          ? <a href={url} target="_blank" rel="noopener noreferrer"
+              style={{ color: "#2d6a4f", fontWeight: 600, fontSize: "0.9rem", textDecoration: "underline", wordBreak: "break-word" }}>{name || label}</a>
+          : <span style={{ fontSize: "0.9rem", color: "#9a9a8a" }}>—</span>}
+      </div>
+    );
+  };
+
+  return (
+    <>
+    <div className="modal-overlay" style={{ zIndex: 1100 }} onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ maxWidth: 580, width: "100%" }}>
+        <div className="modal-header">
+          <div>
+            <div className="modal-title">Application Details</div>
+            <div className="modal-sub">{app.full_name}</div>
+          </div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+        <div style={{ maxHeight: "60vh", overflowY: "auto", paddingRight: 4 }}>
+          {/* Header card */}
+          <div style={{ background: "#f7f5f0", borderRadius: 10, padding: "14px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 14 }}>
+            <div style={{ width: 48, height: 48, borderRadius: "50%", background: "#1a4a2e", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <span style={{ color: "#fff", fontWeight: 700, fontSize: "1.1rem" }}>
+                {(app.full_name || "?")[0].toUpperCase()}
+              </span>
+            </div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "1rem", color: "#1a1a14" }}>
+                {app.full_name}
+                {app.hasRead === false
+                  ? <NewBadge />
+                  : <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: "50%", background: "#e8f5ee", marginLeft: 8, verticalAlign: "middle" }}>
+                      <svg viewBox="0 0 12 12" width="11" height="11" fill="none"><polyline points="2,6 5,9 10,3" stroke="#1a4a2e" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                    </span>
+                }
+              </div>
+              <div style={{ fontSize: "0.82rem", color: "#2d6a4f", marginTop: 2 }}>Applied for: <strong>{app.job_title || "—"}</strong></div>
+            </div>
+          </div>
+
+          {/* Personal info */}
+          {row("Email", app.email)}
+          {row("Phone", app.phone)}
+          {row("Date of Birth", fmtDate(app.date_of_birth))}
+          {row("Gender", app.gender)}
+          {row("Marital Status", app.marital_status)}
+          {row("Position", app.job_title)}
+          {app.job_notice_number && row("Notice N°", app.job_notice_number)}
+          {app.job_employment_period && row("Employment Period", app.job_employment_period)}
+          {row("Applied On", fmtDate(app.created_at))}
+
+          {/* Documents */}
+          {fileRow("CV / Resume", app.cv_file_url, app.cv_file_name)}
+          {fileRow("ID Copy", app.id_file_url, app.id_file_name)}
+          {fileRow("Academic Paper", app.academic_file_url, app.academic_file_name)}
+          {fileRow("Cover Letter", app.cover_letter_url, app.cover_letter_name)}
+          {fileRow("Other Docs", app.other_docs_url, app.other_docs_name)}
+
+        </div>
+        <div className="modal-footer" style={{ marginTop: 16 }}>
+          {isAdmin && (
+            <button className="delete-btn" onClick={onDelete} style={{ marginRight: "auto" }}>
+              <TrashIcon /> Delete Application
+            </button>
+          )}
+          {(app.reference_1_name || app.reference_2_name || app.reference_3_name) && (
+            <button className="cancel-btn" onClick={() => setShowRefs(true)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="14" height="14"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              View References
+            </button>
+          )}
+          {onToggleRead && (
+            <button
+              className={app.hasRead === false ? "submit-btn" : "cancel-btn"}
+              onClick={() => onToggleRead(app)}
+              disabled={readBusy}
+              style={{ opacity: readBusy ? 0.6 : 1, minWidth: 140 }}
+            >
+              {readBusy ? "Working…" : app.hasRead === false ? "Mark as Read" : "Mark as Unread"}
+            </button>
+          )}
+          <button className="cancel-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+    {showRefs && <ReferencesModal app={app} onClose={() => setShowRefs(false)} />}
+    </>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  VIEW APPLICANTS MODAL
+// ══════════════════════════════════════════════════════════════════════════
+function ApplicationsModal({ onClose, user, job }) {
+  const [applications, setApplications] = useState([]);
+  const [loading, setLoading]           = useState(true);
+  const [selected, setSelected]         = useState(null);
+  const [deleting, setDeleting]         = useState(null);
+  const [fire, Toast]                   = useToast();
+  const isAdmin = ["admin", "hr"].includes(user?.role);
+
+  useEffect(() => {
+    const url = `${API_BASE}/careers/applications${job ? `?job_posting_id=${job.id}&limit=100` : ""}`;
+    fetch(url, { headers: apiHeaders() })
+      .then(r => r.json())
+      .then(res => {
+        if (res.success) setApplications((res.data || []).map(toFrontendApplication));
+        else fire("Failed to load applications", "#c0392b");
+      })
+      .catch(() => fire("Failed to load applications", "#c0392b"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const [readBusy, setReadBusy] = useState(false);
+  const handleToggleRead = app => {
+    // Look up current hasRead from live state to avoid stale-closure issues
+    const current = applications.find(a => a.id === app.id) || app;
+    const next = current.hasRead === false; // unread -> mark read; read -> mark unread (for ApplicationsModal)
+    setReadBusy(true);
+    toggleApplicationRead(app.id, next)
+      .then(hasRead => {
+        setApplications(prev => prev.map(a => a.id === app.id ? { ...a, hasRead } : a));
+        setSelected(prev => prev && prev.id === app.id ? { ...prev, hasRead } : prev);
+        fire(`Application marked as ${hasRead ? "read" : "unread"}`, hasRead ? "#1a4a2e" : "#c0392b");
+      })
+      .catch(e => fire(e.message || "Failed to update application", "#c0392b"))
+      .finally(() => setReadBusy(false));
+  };
+
+  const handleDelete = () => {
+    fetch(`${API_BASE}/careers/applications/${deleting.id}`, { method: "DELETE", headers: apiHeaders() })
+      .then(r => {
+        if (r.status === 401) throw new Error("Session expired — please log in again");
+        if (r.status === 403) throw new Error("You don't have permission to delete applications");
+        return r.json();
+      })
+      .then(j => {
+        if (!j.success) throw new Error(j.message || "Delete failed");
+        setApplications(prev => prev.filter(a => a.id !== deleting.id));
+        setDeleting(null);
+        setSelected(null);
+        fire("Application deleted.", "#c0392b");
+      })
+      .catch(e => { fire(e.message, "#c0392b"); setDeleting(null); });
+  };
+
+  const fmtDate = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ maxWidth: 820, width: "100%" }}>
+        <div className="modal-header">
+          <div>
+            <div className="modal-title">Job Applications</div>
+            <div className="modal-sub">{job ? `Applicants for: ${job.position_title}` : "People who applied to your job postings"}</div>
+          </div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+
+        {loading ? (
+          <p style={{ textAlign: "center", padding: "40px 0", color: "#9a9a8a", fontSize: "0.9rem" }}>Loading applications...</p>
+        ) : applications.length === 0 ? (
+          <p style={{ textAlign: "center", padding: "40px 0", color: "#9a9a8a", fontSize: "0.9rem" }}>No applications received yet.</p>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16, maxHeight: "62vh", overflowY: "auto", paddingRight: 4 }}>
+            {applications.map(app => (
+              <div key={app.id} style={{
+                background: "#fff", border: "1.5px solid #e4e0d8", borderRadius: 14,
+                padding: "18px 16px", display: "flex", flexDirection: "column", gap: 8,
+                boxShadow: "0 1px 4px rgba(0,0,0,0.05)", transition: "box-shadow 0.15s",
+              }}>
+                {/* Avatar + Name */}
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{
+                    width: 40, height: 40, borderRadius: "50%", background: "#1a4a2e",
+                    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0
+                  }}>
+                    <span style={{ color: "#fff", fontWeight: 700, fontSize: "1rem" }}>
+                      {(app.full_name || "?")[0].toUpperCase()}
+                    </span>
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: "0.92rem", color: "#1a1a14", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {app.full_name}
+                      {app.hasRead === false
+                        ? <NewBadge />
+                        : <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: "50%", background: "#e8f5ee", marginLeft: 8, verticalAlign: "middle", flexShrink: 0 }}>
+                            <svg viewBox="0 0 12 12" width="11" height="11" fill="none"><polyline points="2,6 5,9 10,3" stroke="#1a4a2e" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                          </span>
+                      }
+                    </div>
+                    <div style={{ fontSize: "0.75rem", color: "#9a9a8a", marginTop: 1 }}>{fmtDate(app.created_at)}</div>
+                  </div>
+                </div>
+
+                {/* Info rows */}
+                <div style={{ fontSize: "0.82rem", color: "#4a4a3a", display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="#7a9a7a" strokeWidth="2" width="13" height="13"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{app.email || "—"}</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="#7a9a7a" strokeWidth="2" width="13" height="13"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.65 3.5 2 2 0 0 1 3.63 1.32h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 9a16 16 0 0 0 6.09 6.09l.86-.86a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 21.73 16.92z"/></svg>
+                    <span>{app.phone || "—"}</span>
+                  </div>
+                </div>
+
+                {/* Job badge */}
+                <div style={{ marginTop: 2 }}>
+                  <span style={{
+                    display: "inline-block", background: "#e8f5ee", color: "#1a4a2e",
+                    fontSize: "0.75rem", fontWeight: 600, padding: "3px 10px", borderRadius: 20,
+                    maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
+                  }}>
+                    {app.job_title || "Open Position"}
+                  </span>
+                </div>
+
+                {/* View more */}
+                <button
+                  onClick={() => setSelected(app)}
+                  style={{
+                    marginTop: "auto", width: "100%", padding: "8px 0", background: "#1a4a2e",
+                    color: "#fff", border: "none", borderRadius: 8, fontWeight: 600,
+                    fontSize: "0.82rem", cursor: "pointer", fontFamily: "inherit",
+                    transition: "background 0.15s"
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.background = "#2d6a4f"}
+                  onMouseLeave={e => e.currentTarget.style.background = "#1a4a2e"}
+                >
+                  View More
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="modal-footer" style={{ marginTop: 20 }}>
+          <span style={{ fontSize: "0.82rem", color: "#9a9a8a" }}>
+            {applications.length} application{applications.length !== 1 ? "s" : ""}
+            {applications.some(a => a.hasRead === false) && (
+              <strong style={{ color: "#c0392b", marginLeft: 8 }}>
+                {applications.filter(a => a.hasRead === false).length} new
+              </strong>
+            )}
+          </span>
+          <button className="cancel-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+      {selected && <ApplicationDetailModal app={selected} onClose={() => setSelected(null)} isAdmin={isAdmin} onDelete={() => setDeleting(selected)} onToggleRead={handleToggleRead} readBusy={readBusy} />}
+      {deleting && <ConfirmModal name={deleting.full_name} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
+      {Toast}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
 //  MANAGE CAREERS
 // ══════════════════════════════════════════════════════════════════════════
+
+/** Dynamic list of location objects: { area_name, office_description } */
+function LocationList({ items, setItems }) {
+  const update = (i, field, v) => {
+    const a = items.map((it, idx) => idx === i ? { ...it, [field]: v } : it);
+    setItems(a);
+  };
+  const remove = (i) => setItems(items.filter((_, idx) => idx !== i));
+  const add = () => setItems([...items, { area_name: "", office_description: "" }]);
+  return (
+    <>
+      <div className="dyn-list">
+        {items.map((it, i) => (
+          <div key={i} style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10, background: "#fafaf7", border: "1px solid #e4e0d8", borderRadius: 8, padding: "10px 12px" }}>
+            <div className="dyn-row" style={{ alignItems: "center" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#1a4a2e" }}>Location {i + 1}</span>
+              {items.length > 1 && (
+                <button className="dyn-remove" onClick={() => remove(i)} type="button">×</button>
+              )}
+            </div>
+            <input
+              className="dyn-input"
+              placeholder="Area name (e.g., Nyagatare & Gatsibo Health Catchment Area)"
+              value={it.area_name}
+              onChange={e => update(i, "area_name", e.target.value)}
+            />
+            <input
+              className="dyn-input"
+              placeholder="Office description (e.g., Office based at Nyagatare Level 2 Teaching Hospital)"
+              value={it.office_description}
+              onChange={e => update(i, "office_description", e.target.value)}
+            />
+          </div>
+        ))}
+      </div>
+      <button className="add-dyn-btn" onClick={add} type="button"><PlusIcon /> Add Location</button>
+    </>
+  );
+}
+
 function JobModal({ initial, onClose, onSave }) {
   const isEdit = !!initial;
-  const blankArrays = { requirements: ["", ""], benefits: ["", ""], key_deliverables: ["", ""], skills_competencies: ["", ""], personal_attributes: ["", ""] };
+  const blank = {
+    notice_number:    "",
+    notice_intro:     "",
+    position_title:   "",
+    staff_count:      "",
+    employment_period: "",
+    job_purpose:      "",
+    publication_date: "",
+    deadline:         "",
+    locations:        [{ area_name: "", office_description: "" }],
+    responsibilities: ["", ""],
+    goals:            ["", ""],
+    skills:           ["", ""],
+    requirements:     ["", ""],
+  };
   const [form, setForm] = useState(initial
     ? {
         ...initial,
-        requirements:        [...(initial.requirements        || ["", ""])],
-        benefits:            [...(initial.benefits            || ["", ""])],
-        key_deliverables:    [...(initial.key_deliverables    || ["", ""])],
-        skills_competencies: [...(initial.skills_competencies || ["", ""])],
-        personal_attributes: [...(initial.personal_attributes || ["", ""])],
+        locations:        [...(initial.locations        || [{ area_name: "", office_description: "" }])],
+        responsibilities: [...(initial.responsibilities  || ["", ""])],
+        goals:            [...(initial.goals             || ["", ""])],
+        skills:           [...(initial.skills            || ["", ""])],
+        requirements:     [...(initial.requirements      || ["", ""])],
       }
-    : { title: "", department: "", location: "", type: "Full-time", desc: "",
-        salary_range: "", application_procedures: "", deadline: "", max_age: "",
-        ...blankArrays }
+    : { ...blank }
   );
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+
   const handleSave = () => {
-    if (!form.title.trim() || !form.department.trim()) return;
-    onSave({
-      ...form,
-      requirements:        form.requirements.filter(r => r.trim()),
-      benefits:            form.benefits.filter(r => r.trim()),
-      key_deliverables:    form.key_deliverables.filter(r => r.trim()),
-      skills_competencies: form.skills_competencies.filter(r => r.trim()),
-      personal_attributes: form.personal_attributes.filter(r => r.trim()),
-    });
+    if (!form.position_title.trim() || !form.notice_number.trim()) return;
+    onSave(form);
   };
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal">
         <div className="modal-header">
-          <div><div className="modal-title">{isEdit ? "Edit Job Posting" : "Add New Job Posting"}</div><div className="modal-sub">Fill in the job details below</div></div>
+          <div><div className="modal-title">{isEdit ? "Edit Job Posting" : "Add New Job Posting"}</div><div className="modal-sub">Recruitment notice details</div></div>
           <button className="modal-close" onClick={onClose}><CloseIcon /></button>
         </div>
 
-        <div className="form-group"><label className="form-label">Job Title</label><input className="form-input" placeholder="e.g., Loan Officer" value={form.title} onChange={e => set("title", e.target.value)} /></div>
+        <div className="form-group">
+          <label className="form-label">Notice Number *</label>
+          <input className="form-input" placeholder="e.g., 001/11/2026" value={form.notice_number} onChange={e => set("notice_number", e.target.value)} />
+        </div>
 
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Department</label><input className="form-input" placeholder="e.g., Credit Department" value={form.department} onChange={e => set("department", e.target.value)} /></div>
-          <div className="form-group"><label className="form-label">Location</label><input className="form-input" placeholder="e.g., Kigali" value={form.location} onChange={e => set("location", e.target.value)} /></div>
+        <div className="form-group">
+          <label className="form-label">Notice Introduction *</label>
+          <textarea className="form-textarea" rows={3} placeholder="e.g., MUGANGA SACCO wishes to recruit the competent and self-driven staff…" value={form.notice_intro} onChange={e => set("notice_intro", e.target.value)} />
         </div>
 
         <div className="form-row">
           <div className="form-group">
-            <label className="form-label">Job Type</label>
-            <select className="form-select" value={form.type} onChange={e => set("type", e.target.value)}>
-              <option value="Full-time">Full-time</option>
-              <option value="Part-time">Part-time</option>
-              <option value="Contract">Contract</option>
-              <option value="Internship">Internship</option>
-            </select>
+            <label className="form-label">Position Title *</label>
+            <input className="form-input" placeholder="e.g., Customer Relationship Officer" value={form.position_title} onChange={e => set("position_title", e.target.value)} />
           </div>
-          <div className="form-group"><label className="form-label">Salary Range</label><input className="form-input" placeholder="e.g., 500,000 - 800,000 RWF" value={form.salary_range} onChange={e => set("salary_range", e.target.value)} /></div>
-        </div>
-
-        <div className="form-group"><label className="form-label">Description</label><textarea className="form-textarea" placeholder="Brief job description" value={form.desc} onChange={e => set("desc", e.target.value)} /></div>
-
-        <div className="form-group">
-          <label className="form-label">Requirements</label>
-          <DynList items={form.requirements} setItems={v => set("requirements", v)} placeholder="Requirement" />
+          <div className="form-group">
+            <label className="form-label">Number of Staff Needed</label>
+            <input className="form-input" type="number" min="1" placeholder="e.g., 2" value={form.staff_count} onChange={e => set("staff_count", e.target.value)} />
+          </div>
         </div>
 
         <div className="form-group">
-          <label className="form-label">Key Deliverables</label>
-          <DynList items={form.key_deliverables} setItems={v => set("key_deliverables", v)} placeholder="Deliverable" />
+          <label className="form-label">Employment Period *</label>
+          <input className="form-input" placeholder="e.g., Open-ended period (Full-time)" value={form.employment_period} onChange={e => set("employment_period", e.target.value)} />
+        </div>
+
+        <div className="form-row">
+          <div className="form-group">
+            <label className="form-label">Publication Date</label>
+            <input className="form-input" type="date" value={form.publication_date} onChange={e => set("publication_date", e.target.value)} />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Deadline to Apply</label>
+            <input className="form-input" type="date" value={form.deadline} onChange={e => set("deadline", e.target.value)} />
+          </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Job Purpose</label>
+          <textarea className="form-textarea" rows={3} placeholder="Describe the job purpose…" value={form.job_purpose} onChange={e => set("job_purpose", e.target.value)} />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Working Locations</label>
+          <LocationList items={form.locations} setItems={v => set("locations", v)} />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Key Responsibilities</label>
+          <DynList items={form.responsibilities} setItems={v => set("responsibilities", v)} placeholder="Responsibility" />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Key Measurable Goals</label>
+          <DynList items={form.goals} setItems={v => set("goals", v)} placeholder="Goal" />
         </div>
 
         <div className="form-group">
           <label className="form-label">Skills &amp; Competencies</label>
-          <DynList items={form.skills_competencies} setItems={v => set("skills_competencies", v)} placeholder="Skill / Competency" />
+          <DynList items={form.skills} setItems={v => set("skills", v)} placeholder="Skill / Competency" />
         </div>
 
         <div className="form-group">
-          <label className="form-label">Personal Attributes</label>
-          <DynList items={form.personal_attributes} setItems={v => set("personal_attributes", v)} placeholder="Attribute" />
-        </div>
-
-        <div className="form-group">
-          <label className="form-label">Benefits</label>
-          <DynList items={form.benefits} setItems={v => set("benefits", v)} placeholder="Benefit" />
-        </div>
-
-        <div className="form-group">
-          <label className="form-label">Job Application Procedures</label>
-          <textarea className="form-textarea" placeholder="Describe how candidates should apply…" value={form.application_procedures} onChange={e => set("application_procedures", e.target.value)} />
-        </div>
-
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Maximum Age</label><input className="form-input" type="number" placeholder="e.g., 40" value={form.max_age} onChange={e => set("max_age", e.target.value)} /></div>
-          <div className="form-group"><label className="form-label">Deadline to Apply</label><input className="form-input" type="date" value={form.deadline} onChange={e => set("deadline", e.target.value)} /></div>
+          <label className="form-label">Requirements</label>
+          <DynList items={form.requirements} setItems={v => set("requirements", v)} placeholder="Requirement" />
         </div>
 
         <div className="modal-footer">
@@ -1315,6 +1806,7 @@ function ManageCareers({ user, onBack, onLogout }) {
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [showExamResults, setShowExamResults] = useState(false);
+  const [viewApplicantsJob, setViewApplicantsJob] = useState(null); // { id, title } or null
   const [fire, Toast] = useToast();
 
   useEffect(() => {
@@ -1350,14 +1842,18 @@ function ManageCareers({ user, onBack, onLogout }) {
     } catch (e) { fire(e.message, "#c0392b"); }
   };
 
-  const fmtDate = d => { if (!d) return ""; const [y, m, day] = d.split("-"); return `${day}/${m}/${y}`; };
+  const fmtDate = d => {
+    if (!d) return "";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
 
   return (
     <div className="mgmt-root">
       <TopNav user={user} onLogout={onLogout} /><SubHeader title="Manage Careers" onBack={onBack} />
       <main className="mgmt-main">
         <div className="mgmt-header">
-          <div><h1 className="mgmt-page-title">Job Openings</h1><p className="page-sub">Manage career opportunities</p></div>
+          <div><h1 className="mgmt-page-title">Job Openings</h1><p className="page-sub">Manage recruitment notices</p></div>
           <div style={{ display: "flex", gap: 10 }}>
             <button className="add-btn" style={{ background: "#2d6a4f" }} onClick={() => setShowExamResults(true)}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" width="16" height="16"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
@@ -1375,17 +1871,28 @@ function ManageCareers({ user, onBack, onLogout }) {
               <div className="job-card" key={j.id}>
                 <div className="job-card-left">
                   <div className="job-card-top">
-                    <span className={jobTypeBadge(j.type)}>{j.type}</span>
-                    <span className="badge badge-dept">{j.department}</span>
+                    <span className="badge badge-fulltime">{j.employment_period || "Open-ended"}</span>
+                    {j.notice_number && (
+                      <span className="badge badge-dept">N° {j.notice_number}</span>
+                    )}
                   </div>
-                  <div className="job-title">{j.title}</div>
-                  <div className="job-location">{j.location}</div>
-                  <div className="job-desc">{j.desc}</div>
+                  <div className="job-title">{j.position_title}</div>
+                  {j.notice_intro && (
+                    <div className="job-desc" style={{ marginBottom: 6 }}>{j.notice_intro}</div>
+                  )}
+                  {j.staff_count && (
+                    <div style={{ fontSize: "0.78rem", color: "#6a7a6a", marginBottom: 4 }}>
+                      Staff needed: <strong>{j.staff_count}</strong>
+                    </div>
+                  )}
                   <div className="card-actions">
                     <button className="edit-btn" onClick={() => setEditing(j)}><EditIcon /> Edit</button>
                     <button className="delete-btn" onClick={() => setDeleting(j)}><TrashIcon /> Delete</button>
+                    <button className="edit-btn" style={{ background: "#e8f5ee", color: "#1a4a2e", borderColor: "#b7d9c4" }} onClick={() => setViewApplicantsJob(j)}>
+                      <UsersIcon size={14} /> Applicants
+                    </button>
                   </div>
-                  {(j.postedDate || j.deadline) && <div className="job-meta">Deadline: {fmtDate(j.deadline || j.postedDate)}</div>}
+                  {j.deadline && <div className="job-meta">Deadline: {fmtDate(j.deadline)}</div>}
                 </div>
                 <div className="job-card-right">
                   <span className="job-icon-muted"><BriefcaseIcon size={20} /></span>
@@ -1398,8 +1905,344 @@ function ManageCareers({ user, onBack, onLogout }) {
 
       {showAdd  && <JobModal onClose={() => setShowAdd(false)} onSave={handleCreate} />}
       {editing  && <JobModal initial={editing} onClose={() => setEditing(null)} onSave={handleUpdate} />}
-      {deleting && <ConfirmModal name={deleting.title} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
-      {showExamResults && <ExamResultsModal user={user} onClose={() => setShowExamResults(false)} />}  
+      {deleting && <ConfirmModal name={deleting.position_title} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
+      {showExamResults && <ExamResultsModal user={user} onClose={() => setShowExamResults(false)} />}
+      {viewApplicantsJob && <ApplicationsModal user={user} job={viewApplicantsJob} onClose={() => setViewApplicantsJob(null)} />}
+      {Toast}
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  APPLICANT DETAIL MODAL (full page view)
+// ══════════════════════════════════════════════════════════════════════════
+function ApplicantDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead, readBusy }) {
+  const [showRefs, setShowRefs] = useState(false);
+  const fmtDate = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
+
+  const row = (label, value) => (
+    <div style={{ display: "flex", gap: 12, padding: "10px 0", borderBottom: "1px solid #f0ece4" }}>
+      <span style={{ width: 160, flexShrink: 0, fontWeight: 600, fontSize: "0.82rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.03em" }}>{label}</span>
+      <span style={{ flex: 1, fontSize: "0.9rem", color: "#1a1a14", wordBreak: "break-word" }}>{value || "—"}</span>
+    </div>
+  );
+
+  const docRow = (label, url, name, fallback) => {
+    if (!url) return null;
+    // Use the saved original name if present; otherwise fall back to the
+    // generic label — the multer-generated name (app-xxxx) is not meaningful
+    const displayName = name || fallback;
+    return (
+      <div style={{ display: "flex", gap: 12, padding: "10px 0", borderBottom: "1px solid #f0ece4" }}>
+        <span style={{ width: 160, flexShrink: 0, fontWeight: 600, fontSize: "0.82rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.03em" }}>{label}</span>
+        <a href={`${API_ORIGIN}${url}`} target="_blank" rel="noreferrer"
+          style={{ flex: 1, fontSize: "0.9rem", color: "#2d6a4f", fontWeight: 600, textDecoration: "underline", wordBreak: "break-word" }}>
+          {displayName}
+        </a>
+      </div>
+    );
+  };
+
+  const refRow = (n, name, email, phone) => !name ? null : row(n, `${name}${email ? " · " + email : ""}${phone ? " · " + phone : ""}`);
+
+  return (
+    <>
+    <div className="modal-overlay" style={{ zIndex: 1200 }} onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ maxWidth: 680, width: "100%" }}>
+        <div className="modal-header">
+          <div>
+            <div className="modal-title">
+              Applicant Details
+              {app.hasRead === false
+                ? <NewBadge />
+                : <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: "50%", background: "#e8f5ee", marginLeft: 8, verticalAlign: "middle" }}>
+                    <svg viewBox="0 0 12 12" width="11" height="11" fill="none"><polyline points="2,6 5,9 10,3" stroke="#1a4a2e" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                  </span>
+              }
+            </div>
+            <div className="modal-sub">{app.full_name}</div>
+          </div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+        <div style={{ maxHeight: "60vh", overflowY: "auto", paddingRight: 4 }}>
+          {/* Personal */}
+          {row("Full Name", app.full_name)}
+          {row("Email", app.email)}
+          {row("Phone", app.phone)}
+          {row("Date of Birth", fmtDate(app.date_of_birth))}
+          {row("Gender", app.gender)}
+          {row("Marital Status", app.marital_status)}
+
+          {/* Job */}
+          <div style={{ marginTop: 12, marginBottom: 4, fontWeight: 700, fontSize: "0.78rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.05em" }}>Applied Job</div>
+          {row("Position", app.job_title)}
+          {row("Department", app.job_department)}
+          {row("Employment Type", app.job_employment_type)}
+          {row("Location", app.job_location)}
+
+          {/* Documents */}
+          <div style={{ marginTop: 12, marginBottom: 4, fontWeight: 700, fontSize: "0.78rem", color: "#7a7a6a", textTransform: "uppercase", letterSpacing: "0.05em" }}>Documents</div>
+          {docRow("ID Copy", app.id_file_url, app.id_file_name, "ID copy")}
+          {docRow("CV", app.cv_file_url, app.cv_file_name, "CV")}
+          {docRow("Academic Paper", app.academic_file_url, app.academic_file_name, "Academic paper")}
+          {docRow("Cover Letter", app.cover_letter_url, app.cover_letter_name, "Cover letter")}
+          {docRow("Other Docs", app.other_docs_url, app.other_docs_name, "Other documents")}
+
+          {row("Applied On", fmtDate(app.created_at))}
+        </div>
+        <div className="modal-footer" style={{ marginTop: 16 }}>
+          {isAdmin && (
+            <button className="delete-btn" onClick={onDelete} style={{ marginRight: "auto" }}>
+              <TrashIcon /> Delete Application
+            </button>
+          )}
+          {(app.reference_1_name || app.reference_2_name || app.reference_3_name) && (
+            <button className="cancel-btn" onClick={() => setShowRefs(true)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="14" height="14"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              View References
+            </button>
+          )}
+          {onToggleRead && (
+            <button
+              className={app.hasRead === false ? "submit-btn" : "cancel-btn"}
+              onClick={() => onToggleRead(app)}
+              disabled={readBusy}
+              style={{ opacity: readBusy ? 0.6 : 1, minWidth: 140 }}
+            >
+              {readBusy ? "Working…" : app.hasRead === false ? "Mark as Read" : "Mark as Unread"}
+            </button>
+          )}
+          <button className="cancel-btn" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+    {showRefs && <ReferencesModal app={app} onClose={() => setShowRefs(false)} />}
+    </>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  MANAGE APPLICANTS
+// ══════════════════════════════════════════════════════════════════════════
+function ManageApplicants({ user, onBack, onLogout }) {
+  const [applications, setApplications] = useState([]);
+  const [pagination, setPagination]   = useState({ page: 1, pages: 1, total: 0 });
+  const [page, setPage]               = useState(1);
+  const [careerId, setCareerId]       = useState("");
+  const [filter, setFilter]          = useState("all"); // "all" | "unread"
+  const [unreadCount, setUnreadCount] = useState(null);
+  const [readVersion, setReadVersion] = useState(0);
+  const [readBusy, setReadBusy]       = useState(false);
+  const [jobs, setJobs]               = useState([]);
+  const [loading, setLoading]          = useState(true);
+  const [selected, setSelected]        = useState(null);
+  const [deleting, setDeleting]        = useState(null);
+  const [fire, Toast]                  = useToast();
+  const isAdmin = ["admin", "hr"].includes(user?.role);
+
+  const LIMIT = 20;
+
+  useEffect(() => {
+    setLoading(true);
+    const url = `${API_BASE}/careers/applications?page=${page}&limit=${LIMIT}`
+      + `${careerId ? `&career_id=${careerId}` : ""}`
+      + `${filter === "unread" ? "&has_read=false" : ""}`;
+    fetch(url, { headers: apiHeaders() })
+      .then(r => r.json())
+      .then(res => {
+        if (res.success) {
+          setApplications((res.data || []).map(toFrontendApplication));
+          setPagination(res.pagination || { page, pages: 1, total: (res.data || []).length });
+        } else fire(res.message || "Failed to load applications", "#c0392b");
+      })
+      .catch(() => fire("Failed to load applications", "#c0392b"))
+      .finally(() => setLoading(false));
+  }, [page, careerId, filter]);
+
+  // Unread count (shown on the Unread tab / header); refetched after read state changes
+  useEffect(() => {
+    const url = `${API_BASE}/careers/applications?page=1&limit=1&has_read=false${careerId ? `&career_id=${careerId}` : ""}`;
+    fetch(url, { headers: apiHeaders() })
+      .then(r => r.json())
+      .then(res => { if (res.success && res.pagination && typeof res.pagination.total === "number") setUnreadCount(res.pagination.total); })
+      .catch(() => {});
+  }, [careerId, readVersion]);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/careers`)
+      .then(r => r.json())
+      .then(res => { if (res.success) setJobs(res.data || []); })
+      .catch(() => {});
+  }, []);
+
+  const openApplicant = id => {
+    fetch(`${API_BASE}/careers/applications/${id}`, { headers: apiHeaders() })
+      .then(r => r.json())
+      .then(res => { if (res.success) setSelected(toFrontendApplication(res.data)); else fire(res.message || "Failed to load applicant", "#c0392b"); })
+      .catch(() => fire("Failed to load applicant", "#c0392b"));
+  };
+
+  const handleDelete = () => {
+    fetch(`${API_BASE}/careers/applications/${deleting.id}`, { method: "DELETE", headers: apiHeaders() })
+      .then(r => {
+        if (r.status === 401) throw new Error("Session expired — please log in again");
+        if (r.status === 403) throw new Error("You don't have permission to delete applications");
+        return r.json();
+      })
+      .then(j => {
+        if (!j.success) throw new Error(j.message || "Delete failed");
+        // Remove row locally and adjust pagination total
+        setApplications(prev => prev.filter(a => a.id !== deleting.id));
+        setPagination(prev => {
+          const newTotal = Math.max(0, (prev.total || 0) - 1);
+          const newPages = Math.max(1, Math.ceil(newTotal / LIMIT));
+          return { ...prev, total: newTotal, pages: newPages };
+        });
+        setDeleting(null);
+        fire("Application deleted.", "#c0392b");
+      })
+      .catch(e => { fire(e.message, "#c0392b"); setDeleting(null); });
+  };
+
+  const handleToggleRead = app => {
+    const next = app.hasRead === false; // unread -> mark read; read -> mark unread
+    setReadBusy(true);
+    toggleApplicationRead(app.id, next)
+      .then(hasRead => {
+        setSelected(prev => prev && prev.id === app.id ? { ...prev, hasRead } : prev);
+        if (hasRead && filter === "unread") {
+          // Row no longer matches the Unread filter: drop it and adjust totals
+          setApplications(prev => prev.filter(a => a.id !== app.id));
+          setPagination(prev => {
+            const newTotal = Math.max(0, (prev.total || 0) - 1);
+            const newPages  = Math.max(1, Math.ceil(newTotal / LIMIT));
+            return { ...prev, total: newTotal, pages: newPages, page: Math.min(prev.page, newPages) };
+          });
+        } else {
+          setApplications(prev => prev.map(a => a.id === app.id ? { ...a, hasRead } : a));
+        }
+        setReadVersion(v => v + 1);
+        fire(`Application marked as ${hasRead ? "read" : "unread"}`, hasRead ? "#1a4a2e" : "#c0392b");
+      })
+      .catch(e => fire(e.message || "Failed to update application", "#c0392b"))
+      .finally(() => setReadBusy(false));
+  };
+
+  const fmtDate = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
+
+  return (
+    <div className="mgmt-root">
+      <TopNav user={user} onLogout={onLogout} /><SubHeader title="Applicants" onBack={onBack} />
+      <main className="mgmt-main">
+        <div className="mgmt-header">
+          <div><h1 className="mgmt-page-title">Applicants</h1><p className="page-sub">People who applied to your job postings</p></div>
+          <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", border: "1.5px solid #e4e0d8", borderRadius: 10, overflow: "hidden", background: "#fff" }}>
+              <button
+                onClick={() => { setFilter("all"); setPage(1); }}
+                style={{
+                  padding: "9px 18px", border: "none", cursor: "pointer", fontFamily: "inherit",
+                  fontSize: "0.82rem", fontWeight: 700,
+                  background: filter === "all" ? "#1a4a2e" : "#fff",
+                  color: filter === "all" ? "#fff" : "#7a7a6a",
+                }}
+              >All</button>
+              <button
+                onClick={() => { setFilter("unread"); setPage(1); }}
+                style={{
+                  padding: "9px 18px", border: "none", cursor: "pointer", fontFamily: "inherit",
+                  fontSize: "0.82rem", fontWeight: 700, display: "flex", alignItems: "center", gap: 6,
+                  background: filter === "unread" ? "#1a4a2e" : "#fff",
+                  color: filter === "unread" ? "#fff" : "#7a7a6a",
+                }}
+              >
+                Unread
+                {filter !== "unread" && unreadCount > 0 && (
+                  <span style={{ background: "#c0392b", color: "#fff", borderRadius: 10, padding: "1px 7px", fontSize: "0.68rem", fontWeight: 700 }}>{unreadCount}</span>
+                )}
+              </button>
+            </div>
+            <div className="form-group" style={{ minWidth: 240, margin: 0 }}>
+              <select className="form-select" value={careerId} onChange={e => { setCareerId(e.target.value); setPage(1); }}>
+                <option value="">All jobs</option>
+                {jobs.map(j => <option key={j.id} value={j.id}>{j.title}</option>)}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {loading ? (
+          <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>Loading applications...</p>
+        ) : applications.length === 0 ? (
+          <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>{filter === "unread" ? "No unread applications." : "No applications found."}</p>
+        ) : (
+          <div style={{ border: "1px solid #e4e0d8", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+              <thead>
+                <tr style={{ background: "#f7f5f0", textAlign: "left", color: "#7a7a6a", fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  {["Full Name", "Email", "Phone", "Gender", "Date of Birth", "Applied For", "Applied On", ...(isAdmin ? [""] : [])].map(h => (
+                    <th key={h} style={{ padding: "12px 14px", fontWeight: 700, whiteSpace: "nowrap" }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {applications.map((a, i) => (
+                <tr key={a.id} style={{ borderBottom: i < applications.length - 1 ? "1px solid #f0ece4" : "none", background: a.hasRead === false ? "#fffdf7" : "transparent" }}
+                    onMouseEnter={e => e.currentTarget.style.background = "#f9faf7"}
+                    onMouseLeave={e => e.currentTarget.style.background = a.hasRead === false ? "#fffdf7" : "transparent"}>
+                    <td style={{ padding: "12px 14px", fontWeight: 600, color: "#1a1a14", cursor: "pointer", whiteSpace: "nowrap" }} onClick={() => openApplicant(a.id)}>
+                      {a.hasRead === false
+                        ? <>
+                            <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "#c0392b", marginRight: 8, verticalAlign: "middle" }} />
+                            {a.full_name || "—"}
+                            <NewBadge />
+                          </>
+                        : <>
+                            <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: "50%", background: "#e8f5ee", marginRight: 8, verticalAlign: "middle", flexShrink: 0 }}>
+                              <svg viewBox="0 0 12 12" width="11" height="11" fill="none"><polyline points="2,6 5,9 10,3" stroke="#1a4a2e" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                            </span>
+                            {a.full_name || "—"}
+                          </>
+                      }
+                    </td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.email || "—"}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.phone || "—"}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.gender || "—"}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{fmtDate(a.date_of_birth)}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{a.job_title || "—"}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", whiteSpace: "nowrap", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{fmtDate(a.created_at)}</td>
+                    {isAdmin && (
+                      <td style={{ padding: "12px 14px" }} onClick={e => e.stopPropagation()}>
+                        <button className="delete-btn" onClick={() => setDeleting(a)}><TrashIcon /> Delete</button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Pagination */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, marginTop: 20 }}>
+          <button className="cancel-btn" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={pagination.page <= 1}>‹ Prev</button>
+          <span style={{ fontSize: "0.85rem", color: "#7a7a6a" }}>
+            Page {pagination.page} of {pagination.pages || 1} · {pagination.total} application{pagination.total !== 1 ? "s" : ""}
+          </span>
+          <button className="cancel-btn" onClick={() => setPage(p => Math.min(pagination.pages || 1, p + 1))} disabled={pagination.page >= (pagination.pages || 1)}>Next ›</button>
+        </div>
+      </main>
+
+      {selected && <ApplicantDetailModal app={selected} onClose={() => setSelected(null)} isAdmin={isAdmin} onDelete={() => { setDeleting(selected); setSelected(null); }} onToggleRead={handleToggleRead} readBusy={readBusy} />}
+      {deleting && <ConfirmModal name={deleting.full_name} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
       {Toast}
     </div>
   );
@@ -2143,7 +2986,7 @@ function SettForm({ initial, fields, booleans = [], onClose, onSave }) {
     try { await onSave({ ...form }); } finally { setSaving(false); }
   };
   const labelMap = { cta_label: "CTA Label", cta_link: "CTA Link", image_url: "Image URL", sort_order: "Sort Order", is_active: "Active?", is_enabled: "Enabled?" };
-  const roleOptions = ["admin","editor","member"];
+  const roleOptions = ["admin","editor","hr","member"];
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal">
@@ -2197,16 +3040,18 @@ function FeaturedLabelEditor({ product, onClose, onSave }) {
 //  DASHBOARD
 // ══════════════════════════════════════════════════════════════════════════
 const DASH_MODULES = [
-  { id: "products", icon: <BoxIcon />,       title: "Products",       desc: "Manage loan and savings products",        btn: "Manage Products",    page: "products" },
-  { id: "services", icon: <ServerIcon />,    title: "Other Services", desc: "Manage additional member services",        btn: "Manage Services",  page: "services" },
-  { id: "board",    icon: <UsersIcon />,     title: "Board Members",  desc: "Update board member profiles",              btn: "Manage Board",       page: "board"    },
-  { id: "careers",  icon: <BriefcaseIcon />, title: "Careers",        desc: "Post and manage job openings",      btn: "Manage Careers",  page: "careers"  },
-  { id: "news",     icon: <NewsIcon />,      title: "News & Updates", desc: "Publish news and announcements",    btn: "Manage News",     page: null       },
-  { id: "trends",   icon: <TrendIcon />,     title: "Trends & Stats", desc: "Update financial indicators",       btn: "Manage Trends",   page: null       },
-  { id: "videos",   icon: <VideoIcon />,     title: "Video Guides",   desc: "Manage tutorial videos for users",  btn: "Manage Guides",   page: null       },
-  { id: "settings", icon: <SettingsIcon />,  title: "Settings",       desc: "Configure website settings",        btn: "Manage Settings", page: null       },
-  { id: "digital",  icon: <GlobeIcon />,    title: "Digital Services", desc: "Manage digital banking services",  btn: "Manage Digital", page: "digital"       },
-  { id: "forms",    icon: <FileIcon />,       title: "Forms",          desc: "Manage downloadable forms for members", btn: "Manage Forms", page: null       },
+  { id: "products", icon: <BoxIcon />,       title: "Products",       desc: "Manage loan and savings products",        btn: "Manage Products",    page: "products", roles: ["admin", "editor"] },
+  { id: "services", icon: <ServerIcon />,    title: "Other Services", desc: "Manage additional member services",        btn: "Manage Services",  page: "services", roles: ["admin", "editor"] },
+  { id: "board",    icon: <UsersIcon />,     title: "Board Members",  desc: "Update board member profiles",              btn: "Manage Board",       page: "board",    roles: ["admin", "editor"] },
+  { id: "careers",  icon: <BriefcaseIcon />, title: "Careers",        desc: "Post and manage job openings",      btn: "Manage Careers",  page: "careers",  roles: ["admin", "editor", "hr"] },
+  { id: "applicants", icon: <UsersIcon />,   title: "Applicants",      desc: "View job applications",             btn: "View Applicants",  page: "applicants", roles: ["admin", "editor", "hr"] },
+  { id: "users",    icon: <UsersIcon />,     title: "Users",          desc: "Manage admin panel users and roles",      btn: "Manage Users",    page: "users",    roles: ["admin", "editor"] },
+  { id: "news",     icon: <NewsIcon />,      title: "News & Updates", desc: "Publish news and announcements",    btn: "Manage News",     page: null,       roles: ["admin", "editor"] },
+  { id: "trends",   icon: <TrendIcon />,     title: "Trends & Stats", desc: "Update financial indicators",       btn: "Manage Trends",   page: null,       roles: ["admin", "editor"] },
+  { id: "videos",   icon: <VideoIcon />,     title: "Video Guides",   desc: "Manage tutorial videos for users",  btn: "Manage Guides",   page: null,       roles: ["admin", "editor"] },
+  { id: "settings", icon: <SettingsIcon />,  title: "Settings",       desc: "Configure website settings",        btn: "Manage Settings", page: null,       roles: ["admin", "editor"] },
+  { id: "digital",  icon: <GlobeIcon />,    title: "Digital Services", desc: "Manage digital banking services",  btn: "Manage Digital", page: "digital",       roles: ["admin", "editor"] },
+  { id: "forms",    icon: <FileIcon />,       title: "Forms",          desc: "Manage downloadable forms for members", btn: "Manage Forms", page: null,       roles: ["admin", "editor"] },
 ];
 
 function Dashboard({ user, onLogout, onNavigate, onModalOpen }) {
@@ -2219,6 +3064,8 @@ function Dashboard({ user, onLogout, onNavigate, onModalOpen }) {
       .catch(() => {});
   }, []);
   const s = stats || { products: 0, board: 0, careers: 0, news: 0, other_services: 0 };
+  const role = (user?.role || "admin").toLowerCase();
+  const isHr = role === "hr";
   return (
     <div className="dash-root">
       <TopNav user={user} onLogout={onLogout} />
@@ -2231,7 +3078,7 @@ function Dashboard({ user, onLogout, onNavigate, onModalOpen }) {
             { label: "Board Members",      value: s.board,          sub: "Active members",   icon: <UsersIcon size={18} /> },
             { label: "Job Openings",       value: s.careers,        sub: "Active positions", icon: <BriefcaseIcon size={18} /> },
             { label: "News Articles",  value: s.news,     sub: "Published articles", icon: <NewsIcon size={18} /> },
-          ].map((s, i) => (
+          ].filter(s => !isHr || s.label === "Job Openings").map((s, i) => (
             <div className="stat-card" key={i}>
               <div className="stat-header"><span className="stat-label">{s.label}</span><div className="stat-icon">{s.icon}</div></div>
               <div className="stat-value">{s.value}</div><div className="stat-sub">{s.sub}</div>
@@ -2240,7 +3087,7 @@ function Dashboard({ user, onLogout, onNavigate, onModalOpen }) {
         </div>
         <p className="section-label">Content Modules</p>
         <div className="modules-grid">
-          {DASH_MODULES.map(m => (
+          {DASH_MODULES.filter(m => !m.roles || m.roles.includes((user?.role || "admin").toLowerCase())).map(m => (
             <div className="module-card" key={m.id}>
               <div className="module-icon-wrap">{m.icon}</div>
               <div className="module-title">{m.title}</div>
@@ -2615,6 +3462,175 @@ function ManageDigitalServices({ user, onBack, onLogout }) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
+//  MANAGE USERS
+// ══════════════════════════════════════════════════════════════════════════
+const ROLE_BADGE = { admin: "badge-loan", hr: "badge-account", editor: "badge-savings", member: "badge-dept" };
+
+function roleBadgeClass(role) {
+  return `badge ${ROLE_BADGE[String(role || "").toLowerCase()] || "badge-dept"}`;
+}
+
+function isOwnRow(u, user) {
+  if (!user) return false;
+  if (u.id != null && user.id != null) return String(u.id) === String(user.id);
+  if (u.email && user.email) return u.email.toLowerCase() === user.email.toLowerCase();
+  return false;
+}
+
+function ManageUsers({ user, onBack, onLogout }) {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showAdd, setShowAdd] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [fire, Toast] = useToast();
+
+  const fetchUsers = () => {
+    setLoading(true);
+    fetch(`${API_BASE}/settings/users`, { headers: apiHeaders() })
+      .then(r => r.json())
+      .then(res => { if (res.success) setUsers(res.data || []); else fire("Failed to load users", "#c0392b"); })
+      .catch(() => fire("Failed to load users", "#c0392b"))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(fetchUsers, []);
+
+  const handleCreate = async data => {
+    try {
+      const r = await fetch(`${API_BASE}/settings/users`, {
+        method: "POST", headers: apiHeaders(),
+        body: JSON.stringify({ name: data.name, email: data.email, password: data.password, role: data.role, is_active: data.is_active }),
+      });
+      const j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.message || "Create failed");
+      setShowAdd(false);
+      fetchUsers();
+      fire("✓ User created!");
+    } catch (e) { fire(e.message, "#c0392b"); }
+  };
+
+  const handleUpdate = async data => {
+    try {
+      const r = await fetch(`${API_BASE}/settings/users/${editing.id}`, {
+        method: "PUT", headers: apiHeaders(),
+        body: JSON.stringify({ name: data.name, role: data.role, is_active: data.is_active }),
+      });
+      const j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.message || "Update failed");
+      setEditing(null);
+      fetchUsers();
+      fire("✓ User updated!");
+    } catch (e) { fire(e.message, "#c0392b"); }
+  };
+
+  const handleDelete = async () => {
+    try {
+      const r = await fetch(`${API_BASE}/settings/users/${deleting.id}`, { method: "DELETE", headers: apiHeaders() });
+      const j = await r.json();
+      if (!r.ok || !j.success) throw new Error(j.message || "Delete failed");
+      setUsers(p => p.filter(x => x.id !== deleting.id)); setDeleting(null); fire("User deleted.", "#c0392b");
+    } catch (e) { fire(e.message, "#c0392b"); }
+  };
+
+  const fmtDate = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    catch { return d; }
+  };
+  const fmtDateTime = d => {
+    if (!d) return "—";
+    try { return new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }); }
+    catch { return d; }
+  };
+
+  return (
+    <div className="mgmt-root">
+      <TopNav user={user} onLogout={onLogout} /><SubHeader title="Manage Users" onBack={onBack} />
+      <main className="mgmt-main">
+        <div className="mgmt-header"><div><h1 className="mgmt-page-title">Users</h1><p className="page-sub">Manage admin panel users and roles</p></div><button className="add-btn" onClick={() => setShowAdd(true)}><PlusIcon /> Add User</button></div>
+        {loading ? (
+          <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>Loading users...</p>
+        ) : users.length === 0 ? (
+          <p style={{ textAlign: "center", padding: 40, color: "#8aaa8a" }}>No users found.</p>
+        ) : (
+          <div style={{ border: "1px solid #e4e0d8", borderRadius: 12, overflow: "hidden", background: "#fff" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+              <thead>
+                <tr style={{ background: "#f7f5f0", textAlign: "left", color: "#7a7a6a", fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  {["Name", "Email", "Role", "Status", "Last Login", "Created", ""].map(h => (
+                    <th key={h} style={{ padding: "12px 14px", fontWeight: 700, whiteSpace: "nowrap" }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u, i) => (
+                  <tr key={u.id} style={{ borderBottom: i < users.length - 1 ? "1px solid #f0ece4" : "none" }}
+                      onMouseEnter={e => e.currentTarget.style.background = "#f9faf7"}
+                      onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
+                    <td style={{ padding: "12px 14px", fontWeight: 600, color: "#1a1a14", whiteSpace: "nowrap" }}>
+                      {u.name || "—"}{isOwnRow(u, user) && <span style={{ marginLeft: 8, fontSize: "0.68rem", fontWeight: 700, color: "#166534" }}>(you)</span>}
+                    </td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a" }}>{u.email || "—"}</td>
+                    <td style={{ padding: "12px 14px" }}><span className={roleBadgeClass(u.role)} style={{ textTransform: "capitalize" }}>{u.role || "member"}</span></td>
+                    <td style={{ padding: "12px 14px" }}><span className={`badge ${u.is_active ? "badge-featured" : "badge-dept"}`}>{u.is_active ? "Active" : "Inactive"}</span></td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", whiteSpace: "nowrap" }}>{fmtDateTime(u.last_login)}</td>
+                    <td style={{ padding: "12px 14px", color: "#4a4a3a", whiteSpace: "nowrap" }}>{fmtDate(u.created_at)}</td>
+                    <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
+                      <span className="card-actions" style={{ display: "inline-flex", gap: 8 }}>
+                        <button className="edit-btn" onClick={() => setEditing(u)}><EditIcon /> Edit</button>
+                        {!isOwnRow(u, user) && <button className="delete-btn" onClick={() => setDeleting(u)}><TrashIcon /> Delete</button>}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </main>
+      {showAdd  && <UserCreateModal onClose={() => setShowAdd(false)} onSave={handleCreate} />}
+      {editing  && <SettForm initial={editing} fields={["name", "role"]} booleans={["is_active"]} onClose={() => setEditing(null)} onSave={handleUpdate} />}
+      {deleting && <ConfirmModal name={deleting.name} onClose={() => setDeleting(null)} onConfirm={handleDelete} />}
+      {Toast}
+    </div>
+  );
+}
+
+function UserCreateModal({ onClose, onSave }) {
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "member", is_active: true });
+  const [saving, setSaving] = useState(false);
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const handleSubmit = async () => {
+    if (!form.name.trim()) return setForm(f => ({ ...f, _err: "Name is required" }));
+    if (!form.email.trim()) return setForm(f => ({ ...f, _err: "Email is required" }));
+    if (!form.password || form.password.length < 8) return setForm(f => ({ ...f, _err: "Password must be at least 8 characters" }));
+    setSaving(true);
+    try { await onSave({ ...form, name: form.name.trim(), email: form.email.trim() }); } finally { setSaving(false); }
+  };
+  return (
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal">
+        <div className="modal-header">
+          <div><div className="modal-title">Add User</div><div className="modal-sub">Create a new admin panel user</div></div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+        <div className="form-group"><label className="form-label">Name</label><input className="form-input" placeholder="Full name" value={form.name} onChange={e => set("name", e.target.value)} /></div>
+        <div className="form-group"><label className="form-label">Email</label><input className="form-input" type="email" placeholder="user@example.com" value={form.email} onChange={e => set("email", e.target.value)} /></div>
+        <div className="form-group"><label className="form-label">Password</label><input className="form-input" type="password" placeholder="At least 8 characters" value={form.password} onChange={e => set("password", e.target.value)} /></div>
+        <div className="form-group"><label className="form-label">Role</label><select className="form-select" value={form.role} onChange={e => set("role", e.target.value)}>{["admin", "editor", "hr", "member"].map(r => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}</select></div>
+        <label className="checkbox-row">
+          <input type="checkbox" checked={form.is_active} onChange={e => set("is_active", e.target.checked)} />
+          <span className="checkbox-label">Active</span>
+        </label>
+        {form._err && <p style={{ color: "#c0392b", fontSize: 12.5, margin: "4px 0 0" }}>{form._err}</p>}
+        <div className="modal-footer"><button className="cancel-btn" onClick={onClose}>Cancel</button><button className="submit-btn" onClick={handleSubmit} disabled={saving}>{saving ? "Creating..." : "Create User"}</button></div>
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
 //  ROOT
 // ══════════════════════════════════════════════════════════════════════════
 export default function AdminPanel() {
@@ -2645,6 +3661,8 @@ export default function AdminPanel() {
       {user && page==="services"  && <ManageServices user={user} onBack={back} onLogout={handleLogout} />}
       {user && page==="board"     && <ManageBoard    user={user} onBack={back} onLogout={handleLogout} />}
       {user && page==="careers"   && <ManageCareers  user={user} onBack={back} onLogout={handleLogout} />}
+      {user && page==="applicants" && <ManageApplicants user={user} onBack={back} onLogout={handleLogout} />}
+      {user && page==="users"     && <ManageUsers     user={user} onBack={back} onLogout={handleLogout} />}
       {user && page==="digital"   && <ManageDigitalServices user={user} onBack={back} onLogout={handleLogout} />}
       {showNews    && <ManageNews    user={user} onClose={() => setShowNews(false)}    onLogout={handleLogout} />}
       {showTrends  && <ManageTrends  user={user} onClose={() => setShowTrends(false)}  onLogout={handleLogout} />}

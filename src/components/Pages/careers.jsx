@@ -1,9 +1,9 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { captureEvent, captureException } from "../../lib/posthog.js";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
 const API_ORIGIN = API_BASE.replace(/\/api\/?$/, "");
-
 
 const benefits = [
   {
@@ -46,39 +46,11 @@ const benefits = [
 ];
 
 const steps = [
-  {
-    num: 1,
-    color: "#2d6a4f",
-    bg: "#e8f0eb",
-    title: "Submit Application",
-    desc: "Complete application through Career platform",
-  },
-  {
-    num: 2,
-    color: "#2d6a4f",
-    bg: "#e8f0eb",
-    title: "Exams and Interviews",
-    desc: "Shortlisted candidates will be invited for Exams",
-  },
-  {
-    num: 3,
-    color: "#2d6a4f",
-    bg: "#e8f0eb",
-    title: "Result",
-    desc: "Results will be published on Muganga Sacco Website",
-  },
-  {
-    num: 4,
-    color: "#2d6a4f",
-    bg: "#e8f0eb",
-    title: "Offer",
-    desc: "Successful candidates receive formal job offers",
-  },
+  { num: 1, color: "#2d6a4f", bg: "#e8f0eb", title: "Submit Application", desc: "Complete application through Career platform" },
+  { num: 2, color: "#2d6a4f", bg: "#e8f0eb", title: "Exams and Interviews", desc: "Shortlisted candidates will be invited for Exams" },
+  { num: 3, color: "#2d6a4f", bg: "#e8f0eb", title: "Result", desc: "Results will be published on Muganga Sacco Website" },
+  { num: 4, color: "#2d6a4f", bg: "#e8f0eb", title: "Offer", desc: "Successful candidates receive formal job offers" },
 ];
-
-function formatEmploymentType(t) {
-  return (t || "full-time").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
 
 function formatDate(d) {
   if (!d) return "";
@@ -87,6 +59,141 @@ function formatDate(d) {
   } catch {
     return d;
   }
+}
+
+// ── A4-style recruitment notice rendered inside the detail modal ──────────
+function RecruitmentNotice({ job }) {
+  const bulletList = (items) =>
+    Array.isArray(items) && items.length > 0 ? (
+      <ul style={{ margin: "6px 0 0 0", paddingLeft: 22 }}>
+        {items.map((item, i) => (
+          <li key={i} style={{ marginBottom: 4, lineHeight: 1.65, color: "#1a1a14", fontSize: "0.9rem" }}>
+            {item}
+          </li>
+        ))}
+      </ul>
+    ) : null;
+
+  const sectionHead = (text) => (
+    <h3 style={{
+      fontFamily: "Arial, sans-serif",
+      fontSize: "0.9rem",
+      fontWeight: 700,
+      color: "#1a1a14",
+      textTransform: "uppercase",
+      margin: "20px 0 8px",
+      letterSpacing: "0.01em",
+    }}>{text}</h3>
+  );
+
+  return (
+    /* A4 paper container */
+    <div style={{
+      width: "100%",
+      maxWidth: 794,         /* 210mm ≈ 794px at 96dpi */
+      margin: "0 auto",
+      background: "#fff",
+      fontFamily: "Arial, sans-serif",
+      fontSize: "0.9rem",
+      color: "#1a1a14",
+      lineHeight: 1.6,
+    }}>
+      {/* Header */}
+      <p style={{ fontWeight: 700, fontSize: "0.95rem", margin: "0 0 10px", textTransform: "uppercase" }}>
+        RECRUITMENT NOTICE N° {job.notice_number}
+      </p>
+      <p style={{ margin: "0 0 20px", lineHeight: 1.65, textAlign: "justify" }}>
+        {job.notice_intro}
+      </p>
+
+      {/* Meta dates */}
+      <div style={{ display: "flex", gap: 24, flexWrap: "wrap", marginBottom: 20, fontSize: "0.84rem", color: "#5a5a4a" }}>
+        {job.publication_date && (
+          <span>
+            <strong>Publication Date:</strong> {formatDate(job.publication_date)}
+          </span>
+        )}
+        {job.deadline && (
+          <span style={{ color: "#c1440e" }}>
+            <strong>Deadline:</strong> {formatDate(job.deadline)}
+          </span>
+        )}
+      </div>
+
+      {/* Section 1 — Recruitment Details */}
+      {sectionHead("1. Recruitment Details:")}
+      <p style={{ margin: "0 0 6px" }}>
+        Position: <strong>{job.position_title}</strong>
+      </p>
+      {job.staff_count != null && (
+        <p style={{ margin: "0 0 6px" }}>
+          Number of needed staff members: <strong>{job.staff_count}</strong>
+        </p>
+      )}
+      {job.employment_period && (
+        <p style={{ margin: "0 0 10px" }}>
+          Employment period: <strong>{job.employment_period}</strong>
+        </p>
+      )}
+      {Array.isArray(job.locations) && job.locations.length > 0 && (
+        <>
+          <p style={{ margin: "0 0 4px", fontWeight: 700 }}>Working place:</p>
+          <ul style={{ margin: "0 0 10px", paddingLeft: 22 }}>
+            {job.locations.map((loc, i) => (
+              <li key={i} style={{ marginBottom: 4, lineHeight: 1.65 }}>
+                {loc.area_name}
+                {loc.office_description && (
+                  <span style={{ color: "#1a4a2e" }}> ({loc.office_description})</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {/* Job Purpose */}
+      {job.job_purpose && (
+        <>
+          {sectionHead("Job Purpose Statement")}
+          <p style={{ margin: "0 0 10px", lineHeight: 1.65, textAlign: "justify" }}>
+            {job.job_purpose}
+          </p>
+        </>
+      )}
+
+      {/* Section 2 — Key Responsibilities */}
+      {Array.isArray(job.responsibilities) && job.responsibilities.length > 0 && (
+        <>
+          {sectionHead("2. Key Responsibilities")}
+          {bulletList(job.responsibilities)}
+        </>
+      )}
+
+      {/* Section 3 — Key Measurable Goals */}
+      {Array.isArray(job.goals) && job.goals.length > 0 && (
+        <>
+          {sectionHead("3. Key Measurable Goals")}
+          {bulletList(job.goals)}
+        </>
+      )}
+
+      {/* Section 4 — Skills & Competencies */}
+      {Array.isArray(job.skills) && job.skills.length > 0 && (
+        <>
+          {sectionHead("4. Skills & Competencies")}
+          {bulletList(job.skills)}
+        </>
+      )}
+
+      {/* Section 5 — Requirements */}
+      {Array.isArray(job.requirements) && job.requirements.length > 0 && (
+        <>
+          {sectionHead("5. Requirements")}
+          {bulletList(job.requirements)}
+        </>
+      )}
+    </div>
+  );
 }
 
 function ExamResultsSection() {
@@ -127,7 +234,6 @@ function ExamResultsSection() {
 
   return (
     <div className="exam-results-section">
-      {/* Header row */}
       <div className="er-header">
         <div className="er-header-left">
           <div className="er-header-icon">
@@ -152,7 +258,6 @@ function ExamResultsSection() {
         </button>
       </div>
 
-      {/* Tabs */}
       <div className="er-tabs">
         <button
           className={`er-tab${activeTab === "written" ? " er-tab--active" : ""}`}
@@ -178,7 +283,6 @@ function ExamResultsSection() {
         </button>
       </div>
 
-      {/* Results list */}
       <div className="er-list">
         {loading ? (
           <div className="er-state">Loading...</div>
@@ -219,7 +323,6 @@ function ExamResultsSection() {
         )}
       </div>
 
-      {/* View all link */}
       {!loading && !error && results.length > 0 && (
         <div className="er-view-all">
           <a href="#">{viewAllLabel} &gt;</a>
@@ -245,16 +348,18 @@ export default function Careers() {
           setOpenings(
             (json.data || []).map((j) => ({
               id: j.id,
-              type: formatEmploymentType(j.employment_type),
-              posted: formatDate(j.deadline || j.created_at),
-              title: j.title,
-              dept: j.department,
-              location: j.location || "Kigali",
-              desc: j.description || "",
+              notice_number: j.notice_number || "",
+              notice_intro: j.notice_intro || "",
+              position_title: j.position_title || "",
+              employment_period: j.employment_period || "",
+              staff_count: j.staff_count ?? null,
+              publication_date: j.publication_date || "",
+              deadline: j.deadline || "",
             }))
           );
         }
       } catch (err) {
+        captureException(err, { flow: "careers_list_loading" });
         console.error("Failed to fetch careers:", err);
       } finally {
         setLoaded(true);
@@ -272,25 +377,24 @@ export default function Careers() {
         const d = json.data;
         setSelectedJob({
           id: d.id,
-          title: d.title,
-          dept: d.department,
-          location: d.location || "Kigali",
-          type: formatEmploymentType(d.employment_type),
-          desc: d.description || "",
+          notice_number: d.notice_number || "",
+          notice_intro: d.notice_intro || "",
+          position_title: d.position_title || "",
+          employment_period: d.employment_period || "",
+          staff_count: d.staff_count ?? null,
+          job_purpose: d.job_purpose || "",
+          publication_date: d.publication_date || "",
+          deadline: d.deadline || "",
+          locations: Array.isArray(d.locations) ? d.locations : [],
+          responsibilities: Array.isArray(d.responsibilities) ? d.responsibilities : [],
+          goals: Array.isArray(d.goals) ? d.goals : [],
+          skills: Array.isArray(d.skills) ? d.skills : [],
           requirements: Array.isArray(d.requirements) ? d.requirements : [],
-          benefits: Array.isArray(d.benefits) ? d.benefits : [],
-          key_deliverables: Array.isArray(d.key_deliverables) ? d.key_deliverables : [],
-          skills_competencies: Array.isArray(d.skills_competencies) ? d.skills_competencies : [],
-          personal_attributes: Array.isArray(d.personal_attributes) ? d.personal_attributes : [],
-          application_procedures: d.application_procedures || "",
-          salary_range: d.salary_range || "",
-          deadline: formatDate(d.deadline),
-          max_age: d.max_age || null,
-          posted: formatDate(d.posted_at || d.deadline),
           _loading: false,
         });
       }
     } catch (err) {
+      captureException(err, { flow: "career_details_loading", job_id: job.id });
       console.error("Failed to fetch job detail:", err);
       setSelectedJob((prev) => prev ? { ...prev, _loading: false } : null);
     } finally {
@@ -300,8 +404,6 @@ export default function Careers() {
 
   return (
     <div className="careers-page">
-
-
       {/* HERO */}
       <div className="c-hero">
         <h1>Join Our Team</h1>
@@ -339,159 +441,112 @@ export default function Careers() {
             {openings.map((job) => (
               <div className="job-card" key={job.id}>
                 <div className="job-meta">
-                  <span className="full-time-badge">{job.type}</span>
+                  {job.employment_period && (
+                    <span className="full-time-badge">{job.employment_period}</span>
+                  )}
                 </div>
-                <div className="job-title">{job.title}</div>
-                <div className="job-details">
-                  <span className="job-detail">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>
-                    </svg>
-                    {job.dept}
-                  </span>
-                  <span className="job-detail">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
-                    </svg>
-                    {job.location}
-                  </span>
+
+                {/* Notice number as heading label */}
+                {job.notice_number && (
+                  <div style={{
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    color: "#1a4a2e",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                    marginBottom: 4,
+                  }}>
+                    RECRUITMENT NOTICE N° {job.notice_number}
+                  </div>
+                )}
+
+                <div className="job-title">{job.position_title}</div>
+
+                {/* Notice intro */}
+                {job.notice_intro && (
+                  <p className="job-desc" style={{ marginBottom: 8 }}>{job.notice_intro}</p>
+                )}
+
+                <div className="job-details" style={{ flexDirection: "column", gap: 4 }}>
+                  {job.staff_count != null && (
+                    <span className="job-detail">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                      </svg>
+                      Number of needed staff members: <strong>{job.staff_count}</strong>
+                    </span>
+                  )}
                 </div>
-                {job.posted && <div className="job-deadline">Deadline to Apply: {job.posted}</div>}
-                <p className="job-desc">{job.desc}</p>
-                <button className="apply-btn" onClick={() => openJobModal(job)}>More details</button>
+
+                <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8, fontSize: "0.8rem", color: "#6a6a5a" }}>
+                  {job.publication_date && (
+                    <span>Published: {formatDate(job.publication_date)}</span>
+                  )}
+                  {job.deadline && (
+                    <span style={{ color: "#c1440e", fontWeight: 600 }}>
+                      Deadline: {formatDate(job.deadline)}
+                    </span>
+                  )}
+                </div>
+
+                <button className="apply-btn" style={{ marginTop: 14 }} onClick={() => openJobModal(job)}>
+                  More details
+                </button>
               </div>
             ))}
           </div>
         )}
       </div>
 
+      {/* JOB DETAIL MODAL */}
       {selectedJob && (
         <div className="modal-overlay" onClick={() => setSelectedJob(null)}>
-          <div className="job-modal" onClick={e => e.stopPropagation()}>
+          <div
+            className="job-modal"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 860, width: "100%" }}
+          >
             <button className="modal-close" onClick={() => setSelectedJob(null)} aria-label="Close">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
             </button>
 
             {selectedJob._loading ? (
               <div className="job-modal-loading">Loading job details…</div>
             ) : (
-              <div className="job-modal-layout">
-                {/* ── Main content column ── */}
-                <div className="job-modal-body">
-                  <div className="job-modal-type">{selectedJob.type}</div>
-                  <div className="job-modal-title">{selectedJob.title}</div>
-                  <div className="job-modal-meta">
-                    <span>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
-                      {selectedJob.dept}
-                    </span>
-                    <span>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                      {selectedJob.location}
-                    </span>
-                  </div>
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                {/* A4 notice */}
+                <div style={{
+                  background: "#fff",
+                  border: "1px solid #e4e0d8",
+                  borderRadius: 10,
+                  padding: "32px 36px",
+                  marginBottom: 20,
+                  overflowY: "auto",
+                  maxHeight: "70vh",
+                }}>
+                  <RecruitmentNotice job={selectedJob} />
+                </div>
 
-                  {selectedJob.desc && <p className="job-modal-desc">{selectedJob.desc}</p>}
-
-                  {selectedJob.requirements?.length > 0 && (
-                    <div className="job-modal-section">
-                      <h4>Requirements</h4>
-                      <ul>{selectedJob.requirements.map((r, i) => <li key={i}>{r}</li>)}</ul>
-                    </div>
-                  )}
-
-                  {selectedJob.key_deliverables?.length > 0 && (
-                    <div className="job-modal-section">
-                      <h4>Key Deliverables</h4>
-                      <ul>{selectedJob.key_deliverables.map((r, i) => <li key={i}>{r}</li>)}</ul>
-                    </div>
-                  )}
-
-                  {selectedJob.skills_competencies?.length > 0 && (
-                    <div className="job-modal-section">
-                      <h4>Skills &amp; Competencies</h4>
-                      <ul>{selectedJob.skills_competencies.map((r, i) => <li key={i}>{r}</li>)}</ul>
-                    </div>
-                  )}
-
-                  {selectedJob.personal_attributes?.length > 0 && (
-                    <div className="job-modal-section">
-                      <h4>Personal Attributes</h4>
-                      <ul>{selectedJob.personal_attributes.map((r, i) => <li key={i}>{r}</li>)}</ul>
-                    </div>
-                  )}
-
-                  {selectedJob.benefits?.length > 0 && (
-                    <div className="job-modal-section">
-                      <h4>Benefits</h4>
-                      <ul>{selectedJob.benefits.map((b, i) => <li key={i}>{b}</li>)}</ul>
-                    </div>
-                  )}
-
-                  {selectedJob.application_procedures && (
-                    <div className="job-modal-section">
-                      <h4>How to Apply</h4>
-                      <div className="job-modal-procedures">
-                        {selectedJob.application_procedures.split(/\n+/).map((line, i) =>
-                          line.trim() ? <p key={i}>{line.trim()}</p> : null
-                        )}
-                      </div>
-                    </div>
-                  )}
-
+                {/* Apply button */}
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
                   <button
                     className="job-modal-apply"
-                    onClick={() => { setSelectedJob(null); navigate(`/apply/${selectedJob.id}`); }}
+                    onClick={() => {
+                      captureEvent("career_application_started", {
+                        job_id: selectedJob.id,
+                        employment_period: selectedJob.employment_period,
+                        source: "job_details_modal",
+                      });
+                      setSelectedJob(null);
+                      navigate(`/apply/${selectedJob.id}`);
+                    }}
                   >
                     Apply Now
                   </button>
                 </div>
-
-                {/* ── Sidebar ── */}
-                <aside className="job-modal-sidebar">
-                  {selectedJob.deadline && (
-                    <div className="jms-item">
-                      <div className="jms-label">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                        Application Deadline
-                      </div>
-                      <div className="jms-value jms-deadline">{selectedJob.deadline}</div>
-                    </div>
-                  )}
-                  {selectedJob.salary_range && (
-                    <div className="jms-item">
-                      <div className="jms-label">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-                        Salary Range
-                      </div>
-                      <div className="jms-value">{selectedJob.salary_range}</div>
-                    </div>
-                  )}
-                  {selectedJob.max_age && (
-                    <div className="jms-item">
-                      <div className="jms-label">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
-                        Maximum Age
-                      </div>
-                      <div className="jms-value">{selectedJob.max_age} years</div>
-                    </div>
-                  )}
-                  {selectedJob.type && (
-                    <div className="jms-item">
-                      <div className="jms-label">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
-                        Employment Type
-                      </div>
-                      <div className="jms-value">{selectedJob.type}</div>
-                    </div>
-                  )}
-                  <button
-                    className="job-modal-apply jms-apply-btn"
-                    onClick={() => { setSelectedJob(null); navigate(`/apply/${selectedJob.id}`); }}
-                  >
-                    Apply Now
-                  </button>
-                </aside>
               </div>
             )}
           </div>
