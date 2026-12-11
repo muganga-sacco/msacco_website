@@ -140,6 +140,17 @@ function toFrontendBoardMember(api) {
   return { id: api.id, name: api.name, role: (api.role||"").replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase()), image: api.image_url||"", bio: api.bio||"", board_type: api.board_type||"board_of_directors", sort_order: api.sort_order ?? 0 };
 }
 
+function stripLeadingBullet(value) {
+  let text = String(value ?? "");
+  const mark = /^[\s\u00a0]*(?:[\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6\u00b7\u27a2\uE000-\uF8FF•]|[-*–—]\s+)\s*/;
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(mark, "");
+  } while (text !== prev);
+  return text;
+}
+
 function toApiJob(fp) {
   return {
     notice_number:    fp.notice_number    || "",
@@ -150,7 +161,7 @@ function toApiJob(fp) {
     responsibility_groups: (fp.responsibility_groups || [])
       .map(g => ({
         title: (g.title || "").trim(),
-        items: (g.items || []).map(s => s.trim()).filter(Boolean),
+        items: (g.items || []).map(s => stripLeadingBullet(s).trim()).filter(Boolean),
       }))
       .filter(g => g.title || g.items.length),
     staff_count:      fp.staff_count      ? parseInt(fp.staff_count, 10) : null,
@@ -162,16 +173,16 @@ function toApiJob(fp) {
       ? fp.locations.filter(l => l.area_name && l.area_name.trim())
       : [],
     responsibilities: Array.isArray(fp.responsibilities)
-      ? fp.responsibilities.filter(r => r.trim())
+      ? fp.responsibilities.map(r => stripLeadingBullet(r).trim()).filter(Boolean)
       : [],
     goals: Array.isArray(fp.goals)
-      ? fp.goals.filter(r => r.trim())
+      ? fp.goals.map(r => stripLeadingBullet(r).trim()).filter(Boolean)
       : [],
     skills: Array.isArray(fp.skills)
-      ? fp.skills.filter(r => r.trim())
+      ? fp.skills.map(r => stripLeadingBullet(r).trim()).filter(Boolean)
       : [],
     requirements: Array.isArray(fp.requirements)
-      ? fp.requirements.filter(r => r.trim())
+      ? fp.requirements.map(r => stripLeadingBullet(r).trim()).filter(Boolean)
       : [],
   };
 }
@@ -184,18 +195,21 @@ function toFrontendJob(api) {
     position_title:   api.position_title   || "",
     department:       api.department       || "",
     responsibility_groups: Array.isArray(api.responsibility_groups) && api.responsibility_groups.length
-      ? api.responsibility_groups.map(g => ({ title: g.title || "", items: g.items || [] }))
-      : [{ title: "", items: Array.isArray(api.responsibilities) ? api.responsibilities : [] }],
+      ? api.responsibility_groups.map(g => ({
+          title: g.title || "",
+          items: (g.items || []).map(s => stripLeadingBullet(s)),
+        }))
+      : [{ title: "", items: Array.isArray(api.responsibilities) ? api.responsibilities.map(s => stripLeadingBullet(s)) : [] }],
     staff_count:      api.staff_count      ?? "",
     employment_period: api.employment_period || "",
     job_purpose:      api.job_purpose      || "",
     publication_date: api.publication_date  ? api.publication_date.split("T")[0] : "",
     deadline:         api.deadline          ? api.deadline.split("T")[0] : "",
     locations:        Array.isArray(api.locations)      ? api.locations      : [],
-    responsibilities: Array.isArray(api.responsibilities) ? api.responsibilities : [],
-    goals:            Array.isArray(api.goals)           ? api.goals           : [],
-    skills:           Array.isArray(api.skills)          ? api.skills          : [],
-    requirements:     Array.isArray(api.requirements)    ? api.requirements    : [],
+    responsibilities: Array.isArray(api.responsibilities) ? api.responsibilities.map(s => stripLeadingBullet(s)) : [],
+    goals:            Array.isArray(api.goals)           ? api.goals.map(s => stripLeadingBullet(s))           : [],
+    skills:           Array.isArray(api.skills)          ? api.skills.map(s => stripLeadingBullet(s))          : [],
+    requirements:     Array.isArray(api.requirements)    ? api.requirements.map(s => stripLeadingBullet(s))    : [],
   };
 }
 
@@ -288,7 +302,7 @@ function SubsectionList({ groups, setGroups }) {
 }
 
 function DynList({ items, setItems, placeholder }) {
-  const update = (i, v) => { const a = [...items]; a[i] = v; setItems(a); };
+  const update = (i, v) => { const a = [...items]; a[i] = stripLeadingBullet(v); setItems(a); };
   const remove = (i) => setItems(items.filter((_, idx) => idx !== i));
   const add    = () => setItems([...items, ""]);
   return (

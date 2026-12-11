@@ -15,6 +15,17 @@ function formatDate(d) {
   }
 }
 
+function stripLeadingBullet(value) {
+  let text = String(value ?? "");
+  const mark = /^[\s\u00a0]*(?:[\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6\u00b7\u27a2\uE000-\uF8FF•]|[-*–—]\s+)\s*/;
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(mark, "");
+  } while (text !== prev);
+  return text;
+}
+
 function ResponsibilityGroups({ groups, items }) {
   const titled = Array.isArray(groups) && groups.some(g => (g.title || "").trim());
   const source = titled
@@ -36,7 +47,7 @@ function ResponsibilityGroups({ groups, items }) {
           )}
           <ul style={{ listStyle: "disc", paddingLeft: 20, margin: 0 }}>
             {g.items.map((item, n) => (
-              <li key={n} style={{ fontSize: "0.84rem", color: "#5a5a4a", lineHeight: 1.65 }}>{item}</li>
+              <li key={n} style={{ fontSize: "0.84rem", color: "#5a5a4a", lineHeight: 1.65 }}>{stripLeadingBullet(item)}</li>
             ))}
           </ul>
         </div>
@@ -54,7 +65,7 @@ function BulletSection({ heading, items }) {
       </h4>
       <ul style={{ listStyle: "disc", paddingLeft: 20, margin: 0 }}>
         {items.map((item, i) => (
-          <li key={i} style={{ fontSize: "0.84rem", color: "#5a5a4a", lineHeight: 1.65 }}>{item}</li>
+          <li key={i} style={{ fontSize: "0.84rem", color: "#5a5a4a", lineHeight: 1.65 }}>{stripLeadingBullet(item)}</li>
         ))}
       </ul>
     </div>

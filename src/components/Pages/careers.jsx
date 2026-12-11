@@ -61,6 +61,17 @@ function formatDate(d) {
   }
 }
 
+function stripLeadingBullet(value) {
+  let text = String(value ?? "");
+  const mark = /^[\s\u00a0]*(?:[\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6\u00b7\u27a2\uE000-\uF8FF•]|[-*–—]\s+)\s*/;
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(mark, "");
+  } while (text !== prev);
+  return text;
+}
+
 function ResponsibilityGroups({ groups, items }) {
   const titled = Array.isArray(groups) && groups.some(g => (g.title || "").trim());
   const source = titled
@@ -79,7 +90,7 @@ function ResponsibilityGroups({ groups, items }) {
           )}
           <ul style={{ margin: "6px 0 0 0", paddingLeft: 22 }}>
             {g.items.map((item, n) => (
-              <li key={n} style={{ marginBottom: 4, lineHeight: 1.65, color: "#1a1a14", fontSize: "0.9rem" }}>{item}</li>
+              <li key={n} style={{ marginBottom: 4, lineHeight: 1.65, color: "#1a1a14", fontSize: "0.9rem" }}>{stripLeadingBullet(item)}</li>
             ))}
           </ul>
         </div>
@@ -95,7 +106,7 @@ function RecruitmentNotice({ job }) {
       <ul style={{ margin: "6px 0 0 0", paddingLeft: 22 }}>
         {items.map((item, i) => (
           <li key={i} style={{ marginBottom: 4, lineHeight: 1.65, color: "#1a1a14", fontSize: "0.9rem" }}>
-            {item}
+            {stripLeadingBullet(item)}
           </li>
         ))}
       </ul>
