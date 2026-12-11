@@ -140,6 +140,25 @@ function toFrontendBoardMember(api) {
   return { id: api.id, name: api.name, role: (api.role||"").replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase()), image: api.image_url||"", bio: api.bio||"", board_type: api.board_type||"board_of_directors", sort_order: api.sort_order ?? 0 };
 }
 
+function calendarDate(value) {
+  if (!value) return "";
+  const s = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const parsed = new Date(s);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatCalendarDate(value) {
+  const iso = calendarDate(value);
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
 function stripLeadingBullet(value) {
   let text = String(value ?? "");
   const mark = /^[\s\u00a0]*(?:[\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6\u00b7\u27a2\uE000-\uF8FF•]|[-*–—]\s+)\s*/;
@@ -203,8 +222,8 @@ function toFrontendJob(api) {
     staff_count:      api.staff_count      ?? "",
     employment_period: api.employment_period || "",
     job_purpose:      api.job_purpose      || "",
-    publication_date: api.publication_date  ? api.publication_date.split("T")[0] : "",
-    deadline:         api.deadline          ? api.deadline.split("T")[0] : "",
+    publication_date: calendarDate(api.publication_date),
+    deadline:         calendarDate(api.deadline),
     locations:        Array.isArray(api.locations)      ? api.locations      : [],
     responsibilities: Array.isArray(api.responsibilities) ? api.responsibilities.map(s => stripLeadingBullet(s)) : [],
     goals:            Array.isArray(api.goals)           ? api.goals.map(s => stripLeadingBullet(s))           : [],
@@ -1928,11 +1947,7 @@ function ManageCareers({ user, onBack, onLogout }) {
     } catch (e) { fire(e.message, "#c0392b"); }
   };
 
-  const fmtDate = d => {
-    if (!d) return "";
-    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
-    catch { return d; }
-  };
+  const fmtDate = d => formatCalendarDate(d);
 
   return (
     <div className="mgmt-root">
