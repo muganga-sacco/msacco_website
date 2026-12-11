@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { publicUrl } from "../../utils/publicUrl";
 import {
   Home, Briefcase, PlusCircle, Globe, Smartphone, CreditCard,
   ArrowRight, CheckCircle2, TrendingUp,
@@ -155,7 +156,7 @@ export default function HomePage(){
 
         {/* Right — hero video */}
         <div className="hp-hero-media">
-          <video src="/InternetBanking_vid.mp4" autoPlay muted loop playsInline />
+          <video src={publicUrl("InternetBanking_vid.mp4")} autoPlay muted loop playsInline />
           <div className="hp-hero-overlay">
             <div className="hp-hero-slides">
               {SLIDES.map((s, i) => (

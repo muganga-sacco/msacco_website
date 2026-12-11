@@ -6,13 +6,64 @@ const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
 
 const TABS = ["Personal Info", "Documents", "References"];
 
+function calendarDate(value) {
+  if (!value) return "";
+  const s = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const parsed = new Date(s);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function formatDate(d) {
-  if (!d) return "";
-  try {
-    return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  } catch {
-    return d;
-  }
+  const iso = calendarDate(d);
+  if (!iso) return "";
+  const [y, m, day] = iso.split("-").map(Number);
+  return new Date(y, m - 1, day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function stripLeadingBullet(value) {
+  let text = String(value ?? "");
+  const mark = /^[\s\u00a0]*(?:[\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6\u00b7\u27a2\uE000-\uF8FF•]|[-*–—]\s+)\s*/;
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(mark, "");
+  } while (text !== prev);
+  return text;
+}
+
+function ResponsibilityGroups({ groups, items }) {
+  const titled = Array.isArray(groups) && groups.some(g => (g.title || "").trim());
+  const source = titled
+    ? groups.filter(g => Array.isArray(g.items) && g.items.length)
+    : [{ title: "", items: items || [] }];
+  if (!source.some(g => g.items?.length)) return null;
+  let letter = 0;
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <h4 style={{ fontFamily: "Arial, sans-serif", fontSize: "0.88rem", fontWeight: 700, color: "#1a1a14", marginBottom: 6, textTransform: "uppercase" }}>
+        2. Key Responsibilities
+      </h4>
+      {source.map((g, i) => (
+        <div key={i}>
+          {g.title && (
+            <p style={{ fontWeight: 700, margin: "12px 0 6px", color: "#1a1a14" }}>
+              {String.fromCharCode(65 + letter++)}. {g.title}
+            </p>
+          )}
+          <ul style={{ listStyle: "disc", paddingLeft: 20, margin: 0 }}>
+            {g.items.map((item, n) => (
+              <li key={n} style={{ fontSize: "0.84rem", color: "#5a5a4a", lineHeight: 1.65 }}>{stripLeadingBullet(item)}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function BulletSection({ heading, items }) {
@@ -24,7 +75,7 @@ function BulletSection({ heading, items }) {
       </h4>
       <ul style={{ listStyle: "disc", paddingLeft: 20, margin: 0 }}>
         {items.map((item, i) => (
-          <li key={i} style={{ fontSize: "0.84rem", color: "#5a5a4a", lineHeight: 1.65 }}>{item}</li>
+          <li key={i} style={{ fontSize: "0.84rem", color: "#5a5a4a", lineHeight: 1.65 }}>{stripLeadingBullet(item)}</li>
         ))}
       </ul>
     </div>
@@ -58,6 +109,7 @@ export default function CareerApply() {
     id_copy: null,
     cv: null,
     academic_paper: null,
+    professional_cert: [],
     cover_letter: null,
     other_documents: null,
   });
@@ -84,6 +136,31 @@ export default function CareerApply() {
   }, [jobId]);
 
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+  const addCerts = (e) => {
+    const picked = [...(e.target.files || [])];
+    e.target.value = "";
+    if (!picked.length) return;
+    const notPdf = picked.filter(f => !f.name.toLowerCase().endsWith(".pdf"));
+    const tooBig = picked.filter(f => f.size > 10 * 1024 * 1024);
+    if (notPdf.length || tooBig.length) {
+      setErrors(prev => ({
+        ...prev,
+        professional_cert: notPdf.length
+          ? "Professional qualification certificates must be PDF files"
+          : "Each PDF must be 10 MB or smaller",
+      }));
+      return;
+    }
+    setErrors(prev => { const next = { ...prev }; delete next.professional_cert; return next; });
+    setFiles(f => ({
+      ...f,
+      professional_cert: [...f.professional_cert, ...picked].slice(0, 10),
+    }));
+  };
+  const removeCert = (index) => {
+    setFiles(f => ({ ...f, professional_cert: f.professional_cert.filter((_, i) => i !== index) }));
+  };
+
   const setFile = (k, maxMB) => (e) => {
     const file = e.target.files?.[0] || null;
     if (file && maxMB && file.size > maxMB * 1024 * 1024) {
@@ -107,6 +184,7 @@ export default function CareerApply() {
       if (!files.id_copy) e.id_copy = "Copy of ID is required";
       if (!files.cv) e.cv = "CV is required";
       if (!files.academic_paper) e.academic_paper = "Academic paper is required";
+      if (!files.cover_letter) e.cover_letter = "Cover letter is required";
     } else if (t === 2) {
       if (!form.reference_1_name.trim()) e.reference_1_name = "Reference 1 name is required";
       if (!form.reference_1_email.trim()) e.reference_1_email = "Reference 1 email is required";
@@ -131,7 +209,11 @@ export default function CareerApply() {
     e.preventDefault();
     const all = { ...validateTab(0), ...validateTab(1), ...validateTab(2) };
     setErrors(all);
-    if (Object.keys(all).length) { setTab(all.reference_1_name ? 2 : all.id_copy ? 1 : 0); return; }
+    if (Object.keys(all).length) {
+      const docError = all.id_copy || all.cv || all.academic_paper || all.cover_letter;
+      setTab(all.reference_1_name ? 2 : docError ? 1 : 0);
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -139,7 +221,10 @@ export default function CareerApply() {
       // Use job_posting_id per updated API contract
       fd.append("job_posting_id", jobId);
       Object.entries(form).forEach(([k, val]) => fd.append(k, val));
-      Object.entries(files).forEach(([k, file]) => { if (file) fd.append(k, file); });
+      Object.entries(files).forEach(([k, file]) => {
+        if (Array.isArray(file)) file.forEach(item => fd.append(k, item));
+        else if (file) fd.append(k, file);
+      });
 
       const r = await fetch(`${API_BASE}/careers/apply`, { method: "POST", body: fd });
       const j = await r.json();
@@ -200,6 +285,14 @@ export default function CareerApply() {
       <h1 style={{ fontFamily: "Arial, sans-serif", fontSize: "1.7rem", color: "#1a1a14", marginBottom: 4 }}>
         Apply for {job ? job.position_title : "this position"}
       </h1>
+      {job && (job.department || (job.locations || []).some(l => l.area_name)) && (
+        <div style={{ margin: "8px 0 4px", color: "#1a1a14", fontSize: "0.95rem", lineHeight: 1.6 }}>
+          {job.department && <div><strong>Department:</strong> {job.department}</div>}
+          {(job.locations || []).some(l => l.area_name) && (
+            <div><strong>Location:</strong> {(job.locations || []).map(l => l.area_name).filter(Boolean).join(", ")}</div>
+          )}
+        </div>
+      )}
       {job && job.employment_period && (
         <p style={{ color: "#7a7a6a", fontSize: "0.92rem", marginBottom: 28 }}>
           {job.employment_period}
@@ -277,6 +370,9 @@ export default function CareerApply() {
                 1. Recruitment Details:
               </h4>
               <p style={{ margin: "0 0 4px" }}>Position: <strong>{job.position_title}</strong></p>
+              {job.department && (
+                <p style={{ margin: "0 0 4px" }}>Department: <strong>{job.department}</strong></p>
+              )}
               {job.staff_count != null && (
                 <p style={{ margin: "0 0 4px" }}>Number of needed staff members: <strong>{job.staff_count}</strong></p>
               )}
@@ -303,10 +399,23 @@ export default function CareerApply() {
                 </>
               )}
 
-              <BulletSection heading="2. Key Responsibilities" items={job.responsibilities} />
+              <ResponsibilityGroups groups={job.responsibility_groups} items={job.responsibilities} />
               <BulletSection heading="3. Key Measurable Goals" items={job.goals} />
               <BulletSection heading="4. Skills & Competencies" items={job.skills} />
               <BulletSection heading="5. Requirements" items={job.requirements} />
+              {job.notice && (
+                <p style={{
+                  fontWeight: 700,
+                  fontSize: "1rem",
+                  margin: "22px 0 0",
+                  paddingTop: 14,
+                  borderTop: "3px solid #1a4a2e",
+                  lineHeight: 1.5,
+                  color: "#111",
+                }}>
+                  {job.notice}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -407,7 +516,19 @@ export default function CareerApply() {
           </div>
 
           <div style={groupStyle}>
-            <label style={labelStyle}>Cover Letter <span style={{ fontWeight: 400, color: "#8a8a7a", fontSize: "0.8rem" }}>(optional · max 10 MB)</span></label>
+            <label style={labelStyle}>Professional Qualification Certificate <span style={{ fontWeight: 400, color: "#8a8a7a", fontSize: "0.8rem" }}>(optional · PDF, more than one allowed)</span></label>
+            <input className="file-input" type="file" accept=".pdf,application/pdf" multiple onChange={addCerts} style={inputStyle} />
+            {files.professional_cert.map((file, i) => (
+              <div key={`${file.name}-${i}`} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.78rem", color: G, marginTop: 4 }}>
+                <span>✓ {file.name}</span>
+                <button type="button" onClick={() => removeCert(i)} style={{ border: "none", background: "none", color: "#c0392b", cursor: "pointer", fontWeight: 700 }}>Remove</button>
+              </div>
+            ))}
+            {errors.professional_cert && <div style={errorStyle}>{errors.professional_cert}</div>}
+          </div>
+
+          <div style={groupStyle}>
+            <label style={labelStyle}>Cover Letter * <span style={{ fontWeight: 400, color: "#8a8a7a", fontSize: "0.8rem" }}>(max 10 MB)</span></label>
             <input className="file-input" type="file" accept=".pdf,.doc,.docx" onChange={setFile("cover_letter", 10)} style={inputStyle} />
             {files.cover_letter && <div style={{ fontSize: "0.78rem", color: G, marginTop: 4 }}>✓ {files.cover_letter.name}</div>}
             {errors.cover_letter && <div style={errorStyle}>{errors.cover_letter}</div>}

@@ -140,11 +140,49 @@ function toFrontendBoardMember(api) {
   return { id: api.id, name: api.name, role: (api.role||"").replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase()), image: api.image_url||"", bio: api.bio||"", board_type: api.board_type||"board_of_directors", sort_order: api.sort_order ?? 0 };
 }
 
+function calendarDate(value) {
+  if (!value) return "";
+  const s = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const parsed = new Date(s);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatCalendarDate(value) {
+  const iso = calendarDate(value);
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function stripLeadingBullet(value) {
+  let text = String(value ?? "");
+  const mark = /^[\s\u00a0]*(?:[\u2022\u2023\u2043\u2219\u25aa\u25cf\u25e6\u00b7\u27a2\uE000-\uF8FF•]|[-*–—]\s+)\s*/;
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(mark, "");
+  } while (text !== prev);
+  return text;
+}
+
 function toApiJob(fp) {
   return {
     notice_number:    fp.notice_number    || "",
     notice_intro:     fp.notice_intro     || "",
+    notice:           fp.notice           || "",
     position_title:   fp.position_title   || "",
+    department:       fp.department       || "",
+    responsibility_groups: (fp.responsibility_groups || [])
+      .map(g => ({
+        title: (g.title || "").trim(),
+        items: (g.items || []).map(s => stripLeadingBullet(s).trim()).filter(Boolean),
+      }))
+      .filter(g => g.title || g.items.length),
     staff_count:      fp.staff_count      ? parseInt(fp.staff_count, 10) : null,
     employment_period: fp.employment_period || "",
     job_purpose:      fp.job_purpose      || "",
@@ -154,16 +192,16 @@ function toApiJob(fp) {
       ? fp.locations.filter(l => l.area_name && l.area_name.trim())
       : [],
     responsibilities: Array.isArray(fp.responsibilities)
-      ? fp.responsibilities.filter(r => r.trim())
+      ? fp.responsibilities.map(r => stripLeadingBullet(r).trim()).filter(Boolean)
       : [],
     goals: Array.isArray(fp.goals)
-      ? fp.goals.filter(r => r.trim())
+      ? fp.goals.map(r => stripLeadingBullet(r).trim()).filter(Boolean)
       : [],
     skills: Array.isArray(fp.skills)
-      ? fp.skills.filter(r => r.trim())
+      ? fp.skills.map(r => stripLeadingBullet(r).trim()).filter(Boolean)
       : [],
     requirements: Array.isArray(fp.requirements)
-      ? fp.requirements.filter(r => r.trim())
+      ? fp.requirements.map(r => stripLeadingBullet(r).trim()).filter(Boolean)
       : [],
   };
 }
@@ -172,17 +210,25 @@ function toFrontendJob(api) {
     id:               api.id,
     notice_number:    api.notice_number    || "",
     notice_intro:     api.notice_intro     || "",
+    notice:           api.notice           || "",
     position_title:   api.position_title   || "",
+    department:       api.department       || "",
+    responsibility_groups: Array.isArray(api.responsibility_groups) && api.responsibility_groups.length
+      ? api.responsibility_groups.map(g => ({
+          title: g.title || "",
+          items: (g.items || []).map(s => stripLeadingBullet(s)),
+        }))
+      : [{ title: "", items: Array.isArray(api.responsibilities) ? api.responsibilities.map(s => stripLeadingBullet(s)) : [] }],
     staff_count:      api.staff_count      ?? "",
     employment_period: api.employment_period || "",
     job_purpose:      api.job_purpose      || "",
-    publication_date: api.publication_date  ? api.publication_date.split("T")[0] : "",
-    deadline:         api.deadline          ? api.deadline.split("T")[0] : "",
+    publication_date: calendarDate(api.publication_date),
+    deadline:         calendarDate(api.deadline),
     locations:        Array.isArray(api.locations)      ? api.locations      : [],
-    responsibilities: Array.isArray(api.responsibilities) ? api.responsibilities : [],
-    goals:            Array.isArray(api.goals)           ? api.goals           : [],
-    skills:           Array.isArray(api.skills)          ? api.skills          : [],
-    requirements:     Array.isArray(api.requirements)    ? api.requirements    : [],
+    responsibilities: Array.isArray(api.responsibilities) ? api.responsibilities.map(s => stripLeadingBullet(s)) : [],
+    goals:            Array.isArray(api.goals)           ? api.goals.map(s => stripLeadingBullet(s))           : [],
+    skills:           Array.isArray(api.skills)          ? api.skills.map(s => stripLeadingBullet(s))          : [],
+    requirements:     Array.isArray(api.requirements)    ? api.requirements.map(s => stripLeadingBullet(s))    : [],
   };
 }
 
@@ -239,8 +285,43 @@ function useToast() {
   return [fire, Toast];
 }
 
+function SubsectionList({ groups, setGroups }) {
+  const setGroup = (i, patch) => setGroups(groups.map((g, idx) => idx === i ? { ...g, ...patch } : g));
+  return (
+    <>
+      {groups.map((g, i) => (
+        <div key={i} style={{ border: "1px solid #e4e0d8", borderRadius: 10, padding: 12, marginBottom: 10, background: "#fafaf7" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#1a4a2e" }}>
+              {g.title.trim() ? `Subsection ${String.fromCharCode(65 + groups.slice(0, i).filter(x => x.title.trim()).length)}` : "Items without a subsection"}
+            </span>
+            {groups.length > 1 && (
+              <button type="button" className="dyn-remove" onClick={() => setGroups(groups.filter((_, idx) => idx !== i))}>Remove</button>
+            )}
+          </div>
+          <input
+            className="form-input"
+            style={{ marginBottom: 8 }}
+            placeholder="Subsection title, e.g. Public Relations and Strategic Communications"
+            value={g.title}
+            onChange={e => setGroup(i, { title: e.target.value })}
+          />
+          <DynList
+            items={g.items.length ? g.items : [""]}
+            setItems={items => setGroup(i, { items })}
+            placeholder="Responsibility"
+          />
+        </div>
+      ))}
+      <button type="button" className="add-dyn-btn" onClick={() => setGroups([...groups, { title: "", items: [""] }])}>
+        <PlusIcon /> Add subsection
+      </button>
+    </>
+  );
+}
+
 function DynList({ items, setItems, placeholder }) {
-  const update = (i, v) => { const a = [...items]; a[i] = v; setItems(a); };
+  const update = (i, v) => { const a = [...items]; a[i] = stripLeadingBullet(v); setItems(a); };
   const remove = (i) => setItems(items.filter((_, idx) => idx !== i));
   const add    = () => setItems([...items, ""]);
   return (
@@ -1432,16 +1513,20 @@ function ApplicationDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead,
           {fileRow("CV / Resume", app.cv_file_url, app.cv_file_name)}
           {fileRow("ID Copy", app.id_file_url, app.id_file_name)}
           {fileRow("Academic Paper", app.academic_file_url, app.academic_file_name)}
+          {(Array.isArray(app.professional_certs) && app.professional_certs.length
+            ? app.professional_certs
+            : (app.professional_cert_url ? [{ url: app.professional_cert_url, name: app.professional_cert_name }] : [])
+          ).map((cert, i, list) => fileRow(list.length > 1 ? `Professional Certificate ${i + 1}` : "Professional Qualification Certificate", cert.url, cert.name))}
           {fileRow("Cover Letter", app.cover_letter_url, app.cover_letter_name)}
           {fileRow("Other Docs", app.other_docs_url, app.other_docs_name)}
 
         </div>
         <div className="modal-footer" style={{ marginTop: 16 }}>
-          {isAdmin && (
+          {/* {isAdmin && (
             <button className="delete-btn" onClick={onDelete} style={{ marginRight: "auto" }}>
               <TrashIcon /> Delete Application
             </button>
-          )}
+          )}*/}
           {(app.reference_1_name || app.reference_2_name || app.reference_3_name) && (
             <button className="cancel-btn" onClick={() => setShowRefs(true)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="14" height="14"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -1685,14 +1770,16 @@ function JobModal({ initial, onClose, onSave }) {
   const blank = {
     notice_number:    "",
     notice_intro:     "",
+    notice:           "",
     position_title:   "",
+    department:       "",
     staff_count:      "",
     employment_period: "",
     job_purpose:      "",
     publication_date: "",
     deadline:         "",
     locations:        [{ area_name: "", office_description: "" }],
-    responsibilities: ["", ""],
+    responsibility_groups: [{ title: "", items: ["", ""] }],
     goals:            ["", ""],
     skills:           ["", ""],
     requirements:     ["", ""],
@@ -1701,7 +1788,8 @@ function JobModal({ initial, onClose, onSave }) {
     ? {
         ...initial,
         locations:        [...(initial.locations        || [{ area_name: "", office_description: "" }])],
-        responsibilities: [...(initial.responsibilities  || ["", ""])],
+        responsibility_groups: (initial.responsibility_groups || [{ title: "", items: initial.responsibilities || ["", ""] }])
+          .map(g => ({ title: g.title || "", items: [...(g.items?.length ? g.items : [""])] })),
         goals:            [...(initial.goals             || ["", ""])],
         skills:           [...(initial.skills            || ["", ""])],
         requirements:     [...(initial.requirements      || ["", ""])],
@@ -1733,6 +1821,12 @@ function JobModal({ initial, onClose, onSave }) {
           <textarea className="form-textarea" rows={3} placeholder="e.g., MUGANGA SACCO wishes to recruit the competent and self-driven staff…" value={form.notice_intro} onChange={e => set("notice_intro", e.target.value)} />
         </div>
 
+        <div className="form-group">
+          <label className="form-label">Notice</label>
+          <textarea className="form-textarea" rows={2} placeholder="e.g., Kindly note that only shortlisted candidates will be contacted for Written Exam." value={form.notice || ""} onChange={e => set("notice", e.target.value)} />
+          <p style={{ margin: "6px 0 0", fontSize: "0.78rem", color: "#6a7a6a" }}>Shown in bold at the end of this job on the Careers page, after the requirements.</p>
+        </div>
+
         <div className="form-row">
           <div className="form-group">
             <label className="form-label">Position Title *</label>
@@ -1742,6 +1836,11 @@ function JobModal({ initial, onClose, onSave }) {
             <label className="form-label">Number of Staff Needed</label>
             <input className="form-input" type="number" min="1" placeholder="e.g., 2" value={form.staff_count} onChange={e => set("staff_count", e.target.value)} />
           </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Department</label>
+          <input className="form-input" placeholder="e.g., Business Development" value={form.department || ""} onChange={e => set("department", e.target.value)} />
         </div>
 
         <div className="form-group">
@@ -1772,7 +1871,13 @@ function JobModal({ initial, onClose, onSave }) {
 
         <div className="form-group">
           <label className="form-label">Key Responsibilities</label>
-          <DynList items={form.responsibilities} setItems={v => set("responsibilities", v)} placeholder="Responsibility" />
+          <p style={{ margin: "0 0 8px", fontSize: "0.78rem", color: "#6a7a6a" }}>
+            Leave the subsection title blank for a plain list. Add a subsection to if available.
+          </p>
+          <SubsectionList
+            groups={form.responsibility_groups || [{ title: "", items: [""] }]}
+            setGroups={v => set("responsibility_groups", v)}
+          />
         </div>
 
         <div className="form-group">
@@ -1842,11 +1947,7 @@ function ManageCareers({ user, onBack, onLogout }) {
     } catch (e) { fire(e.message, "#c0392b"); }
   };
 
-  const fmtDate = d => {
-    if (!d) return "";
-    try { return new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
-    catch { return d; }
-  };
+  const fmtDate = d => formatCalendarDate(d);
 
   return (
     <div className="mgmt-root">
@@ -1989,17 +2090,21 @@ function ApplicantDetailModal({ app, onClose, isAdmin, onDelete, onToggleRead, r
           {docRow("ID Copy", app.id_file_url, app.id_file_name, "ID copy")}
           {docRow("CV", app.cv_file_url, app.cv_file_name, "CV")}
           {docRow("Academic Paper", app.academic_file_url, app.academic_file_name, "Academic paper")}
+          {(Array.isArray(app.professional_certs) && app.professional_certs.length
+            ? app.professional_certs
+            : (app.professional_cert_url ? [{ url: app.professional_cert_url, name: app.professional_cert_name }] : [])
+          ).map((cert, i, list) => docRow(list.length > 1 ? `Professional Certificate ${i + 1}` : "Professional Qualification Certificate", cert.url, cert.name, "Professional certificate"))}
           {docRow("Cover Letter", app.cover_letter_url, app.cover_letter_name, "Cover letter")}
           {docRow("Other Docs", app.other_docs_url, app.other_docs_name, "Other documents")}
 
           {row("Applied On", fmtDate(app.created_at))}
         </div>
         <div className="modal-footer" style={{ marginTop: 16 }}>
-          {isAdmin && (
-            <button className="delete-btn" onClick={onDelete} style={{ marginRight: "auto" }}>
+          {/*  {isAdmin && (
+                <button className="delete-btn" onClick={onDelete} style={{ marginRight: "auto" }}>
               <TrashIcon /> Delete Application
             </button>
-          )}
+          )}*/}
           {(app.reference_1_name || app.reference_2_name || app.reference_3_name) && (
             <button className="cancel-btn" onClick={() => setShowRefs(true)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="14" height="14"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -2221,7 +2326,7 @@ function ManageApplicants({ user, onBack, onLogout }) {
                     <td style={{ padding: "12px 14px", color: "#4a4a3a", whiteSpace: "nowrap", cursor: "pointer" }} onClick={() => openApplicant(a.id)}>{fmtDate(a.created_at)}</td>
                     {isAdmin && (
                       <td style={{ padding: "12px 14px" }} onClick={e => e.stopPropagation()}>
-                        <button className="delete-btn" onClick={() => setDeleting(a)}><TrashIcon /> Delete</button>
+                        {/*  <button className="delete-btn" onClick={() => setDeleting(a)}><TrashIcon /> Delete</button>*/}
                       </td>
                     )}
                   </tr>
