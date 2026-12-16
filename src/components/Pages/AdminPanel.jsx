@@ -240,14 +240,94 @@ function toFrontendJob(api) {
 // ══════════════════════════════════════════════════════════════════════════
 //  SHARED HELPERS
 // ══════════════════════════════════════════════════════════════════════════
+function ChangePasswordModal({ onClose, onSuccess }) {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async () => {
+    if (!currentPassword || !newPassword) {
+      setError("Enter your current password and a new password.");
+      return;
+    }
+    if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      setError("New password must be at least 8 characters and include an uppercase letter and a number.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError("New password and confirmation do not match.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const r = await fetch(`${API_BASE}/auth/change-password`, {
+        method: "PUT",
+        headers: apiHeaders(),
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.success) {
+        const detail = Array.isArray(j.errors) && j.errors[0]?.msg;
+        throw new Error(detail || j.message || "Could not change password");
+      }
+      localStorage.removeItem("accessToken");
+      localStorage.removeItem("refreshToken");
+      localStorage.removeItem("user");
+      onSuccess();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal">
+        <div className="modal-header">
+          <div>
+            <div className="modal-title">Change password</div>
+            <div className="modal-sub">This updates the password for your admin account</div>
+          </div>
+          <button className="modal-close" onClick={onClose}><CloseIcon /></button>
+        </div>
+        <div className="form-group">
+          <label className="form-label">Current password</label>
+          <input className="form-input" type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} autoComplete="current-password" />
+        </div>
+        <div className="form-group">
+          <label className="form-label">New password</label>
+          <input className="form-input" type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} autoComplete="new-password" />
+        </div>
+        <div className="form-group">
+          <label className="form-label">Confirm new password</label>
+          <input className="form-input" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} autoComplete="new-password" onKeyDown={e => e.key === "Enter" && handleSubmit()} />
+        </div>
+        {error && <p style={{ color: "#c0392b", fontSize: 12.5, margin: "4px 0 0" }}>{error}</p>}
+        <div className="modal-footer">
+          <button className="cancel-btn" onClick={onClose}>Cancel</button>
+          <button className="submit-btn" onClick={handleSubmit} disabled={saving}>{saving ? "Saving..." : "Update password"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function TopNav({ user, onLogout }) {
+  const [showPassword, setShowPassword] = useState(false);
+  const isAdmin = (user?.role || "").toLowerCase() === "admin";
   return (
     <nav className="nav">
       <div className="nav-brand"><span className="nav-brand-icon"><ShieldIcon size={19} /></span>Muganga SACCO Admin</div>
       <div className="nav-right">
         <span className="nav-user">👋 {user?.name || user}</span>
+        {isAdmin && <button className="logout-btn" onClick={() => setShowPassword(true)}>Change password</button>}
         <button className="logout-btn" onClick={onLogout}><LogoutIcon /> Logout</button>
       </div>
+      {showPassword && <ChangePasswordModal onClose={() => setShowPassword(false)} onSuccess={onLogout} />}
     </nav>
   );
 }
